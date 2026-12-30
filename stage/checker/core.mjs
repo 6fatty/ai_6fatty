@@ -11,6 +11,7 @@
 //
 // 檔名用 .mjs，因為有些 Windows 電腦會把 .js 當成純文字送出，import 就會失敗。
 
+import { concepts } from "./concepts.mjs";
 import { handouts } from "./handouts.mjs";
 
 export { CheckerError } from "./error.mjs";
@@ -18,5 +19,6 @@ export { CheckerError } from "./error.mjs";
 export function createChecker({ sql, ask, fetch = (...args) => globalThis.fetch(...args) }) {
   return {
     ...handouts({ sql, fetch }),
+    ...concepts({ sql }),
   };
 }
