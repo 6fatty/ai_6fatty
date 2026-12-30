@@ -13,6 +13,7 @@
 
 import { checks } from "./checks.mjs";
 import { concepts } from "./concepts.mjs";
+import { decisions } from "./decisions.mjs";
 import { handouts } from "./handouts.mjs";
 import { taught } from "./taught.mjs";
 
@@ -26,5 +27,6 @@ export function createChecker({ sql, ask, fetch = (...args) => globalThis.fetch(
     ...known,
     ...checking,
     ...taught({ sql, breakdown, listDifferent, listConcepts: known.listConcepts }),
+    ...decisions({ sql, getCheck: checking.getCheck }),
   };
 }

@@ -38,6 +38,7 @@
 - 合併和細分會一起改好幾筆，所以各用一句 SQL 做完，中途失敗時清單不變。講師請 Agent 做時，照 `stage/checker/concepts.mjs` 的 `mergeConcepts` 和 `splitConcept` 寫，不要分成幾句。細分是新增一筆到 `concept_splits`，它不存資料，只負責把概念換掉。
 - 一次檢查屬於講義的一個版本，存在 `checks`。每一步的結果在 `check_steps`，建議在 `suggestions`。只有講師按了按鈕才問 agent，失敗或中途停了也不自動再問。
 - 更新已教概念只需要第一步「拆解概念」（`breakDown`），結果和檢查共用，所以同一個版本拆解過，以後第一次檢查時不會再問。確認（`confirmTaught`）只會把概念變成教過，不會把教過的變成沒教過，而且用一句 SQL 全部一起存。
+- 講師的決定在 `decisions`，一筆是一條建議的決定：`accepted`（接受，`text` 是講師改過的文字）或 `ignored`（忽略，`reason` 是原因）。沒有那一筆就是還沒處理。修改清單就是最近一次檢查裡接受的建議，沒有另外存。決定只能由講師做，Agent 不可以代替講師接受或忽略。
 - 不確定是不是同一個概念時，講師回答「是」就變成別名，回答「不是」就存進 `different_concepts`，兩種以後都不再問。每次檢查問了什麼在 `check_questions`，拆解概念的結果不改。清單說是同一個時，以清單為準。
 - 和拆解員約定的問法和回答格式，寫在 `agents/handout_analyst.md` 和 `stage/checker/analyst.mjs`。改了其中一個，要一起改另一個。
 - 只記一個班、一個學期。
