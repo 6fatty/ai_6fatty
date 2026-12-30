@@ -45,15 +45,17 @@
 - `stage/checker/`：檢查核心，全部的規則。它不碰畫面，從外面拿到執行 SQL 和問 agent 的函式。用法和加新規則的方法寫在 `core.mjs` 開頭。
 - `stage/screens/`：畫面。只呼叫檢查核心，不自己寫規則。`stage/index.html` 決定現在顯示哪一個。
 - `tests/core/`：檢查核心的測試。用假的 agent 和暫時的資料庫，不用登入，也不會改到 `app.db`。
+- `tests/backend/`：匯入 PDF 的後端入口的測試。測試用的 PDF 由程式產生，也不會改到 `app.db`。
 
-改了檢查核心或 Migration 以後，在專案資料夾執行測試（要有 Node 24 以上）：
+改了檢查核心、後端或 Migration 以後，在專案資料夾執行測試（要有 Node 24 以上）：
 
 ```
 node --test "tests/core/*.test.mjs"
+uv run --no-sync python -m pytest tests/backend
 ```
 
 ## 和範本不一樣的地方
 
 > 給學生：這一節由 Agent 寫，你不用自己記。Agent 改了範本的做法時，會在這裡加一句，例如「資料改存 Google 試算表，不用 app.db」。之後的 Agent 會照這裡寫的做。
 
-- 目前沒有。
+- 後端多了 `shell/handout_pdf.py`，範本沒有這個入口（`shell/server.py` 只加兩行接上它）。它讀 PDF 講義的文字，並把原始檔案存進 `app.db` 的 `handout_files`。只有開這個專案的電腦可以用。一份最多 5 MB，全部最多 50 MB，因為 `app.db` 在 git 裡。更新 VCStage 時要留著它。

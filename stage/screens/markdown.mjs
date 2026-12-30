@@ -9,6 +9,17 @@ export function renderHandout(lines) {
   return article;
 }
 
+// 從 PDF 讀出來的文字。它不是 Markdown，所以 # 和 * 這類記號照原文顯示。
+export function renderText(lines) {
+  const article = element("article", "handout plain");
+  for (const [index, text] of lines.entries()) {
+    const line = element("span", "line", text || "\n");
+    line.dataset.line = index + 1;
+    article.append(line);
+  }
+  return article;
+}
+
 // 顯示某一行原文的元件。空行和 ``` 這類沒有顯示的行是 null。
 export const lineElement = (article, line) => article.querySelector(`[data-line="${line}"]`);
 

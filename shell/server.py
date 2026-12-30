@@ -32,7 +32,7 @@ from pydantic import BaseModel, field_validator
 
 from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, agents_that_stay, chat_images,
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
-               chat_partner, db, env_key, look, my_tools,
+               chat_partner, db, env_key, handout_pdf, look, my_tools,
                my_tools_page, page_hint,
                page_agent_list, page_question, my_tools_elsewhere, own_agents, page_question_cleanup, peas_agents, peas_chat, peas_chat_images, peas_client,
                peas_commands, peas_docs,
@@ -1769,6 +1769,10 @@ def db_sql(body: SqlBody):
         STAGE_VERSION.page_saved()
         check_db(force=True)   # send db-change at once, not at the next poll
     return result
+
+
+# --- 匯入 PDF 講義: all of it is in shell/handout_pdf.py
+app.include_router(handout_pdf.router(lambda: STAGE))
 
 
 # --- 我的工具 (docs/adr/0009): only the address. The entries for the tools are on the port of the page itself.

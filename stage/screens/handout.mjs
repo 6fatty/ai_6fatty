@@ -1,6 +1,6 @@
 // 一份講義的畫面：整個畫面都是講義。上方的列可以回到清單，也可以打開原始講義。
 
-import { renderHandout } from "./markdown.mjs";
+import { renderHandout, renderText } from "./markdown.mjs";
 
 export function handoutScreen(root, checker, handoutId) {
   root.innerHTML = `
@@ -20,7 +20,7 @@ export function handoutScreen(root, checker, handoutId) {
       name.textContent = handout.title;
       original.hidden = !handout.sourceUrl;
       if (handout.sourceUrl) original.href = handout.sourceUrl;
-      page.replaceChildren(renderHandout(handout.lines));
+      page.replaceChildren(...(handout.sourceKind === "pdf" ? [pdfNote(), renderText(handout.lines)] : [renderHandout(handout.lines)]));
       shown = handout.versionId;
     } catch (problem) {
       const error = document.createElement("p");
@@ -34,4 +34,11 @@ export function handoutScreen(root, checker, handoutId) {
 
   show();
   return { refresh: show };
+}
+
+function pdfNote() {
+  const note = document.createElement("p");
+  note.className = "card pdf-note";
+  note.textContent = "這是從 PDF 讀出來的文字，沒有圖片和原本的排版，公式和程式碼可能讀錯。要看原本的樣子，請按「打開原始講義」。";
+  return note;
 }
