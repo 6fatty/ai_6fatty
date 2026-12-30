@@ -1,0 +1,127 @@
+// 檢查：照順序做每一步，存下每一步的結果。一次檢查屬於講義的一個版本。
+//
+// 要加一步時，在 STEPS 加一項。run 拿到 { lines, results, ask, listConcepts }，results 是前面每一步的結果（key → 結果），
+// 回傳這一步的結果，會存成 JSON。最後一步一定是 suggest：資料庫看到它做完，就把建議存好，檢查也算完成（Migration 006）。
+
+import { askConcepts } from "./analyst.mjs";
+import { CheckerError } from "./error.mjs";
+import { findUntaught } from "./untaught.mjs";
+
+const STEPS = [
+  {
+    key: "concepts", name: "拆解概念",
+    run: async ({ lines, ask, listConcepts }) => ({ concepts: await askConcepts(ask, { lines, known: await listConcepts() }) }),
+  },
+  {
+    key: "suggest", name: "比對已教概念",
+    run: async ({ lines, results, listConcepts }) =>
+      ({ suggestions: findUntaught({ found: results.concepts.concepts, known: await listConcepts(), lines }) }),
+  },
+];
+
+export function checks({ sql, ask, listConcepts }) {
+  let running = null;   // 這一頁正在檢查的版本。agent 一次只能回答一個問題，所以一次只檢查一個
+
+  // 檢查講義的一個版本，做完或失敗時回傳 getCheck 的結果。只有講師按了按鈕才可以呼叫，因為它會問 agent。
+  // 上一次檢查還沒做完時，從停下來的那一步繼續，做好的步驟不再做。
+  async function runCheck(versionId) {
+    if (running !== null) throw new CheckerError("checking", "還有一次檢查沒做完，一次只能做一個。請等它完成，再試一次。");
+    running = versionId;
+    try {
+      await runSteps(versionId);
+    } finally {
+      running = null;
+    }
+    return getCheck(versionId);
+  }
+
+  async function runSteps(versionId) {
+    const [version] = await sql("SELECT content FROM handout_versions WHERE id = ?", [versionId]);
+    if (!version) throw new CheckerError("no_handout", "找不到這份講義。請回到講義清單，再選一次。");
+    await sql(`INSERT INTO checks (version_id) SELECT ?1
+      WHERE NOT EXISTS (SELECT 1 FROM checks WHERE version_id = ?1 AND finished_at IS NULL)`, [versionId]);
+    const [{ id }] = await sql("SELECT MAX(id) AS id FROM checks WHERE version_id = ?", [versionId]);
+    const lines = version.content.split("\n"), results = {};
+    for (const step of STEPS) {
+      results[step.key] = await runStep(id, step, { lines, results, ask, listConcepts });
+      if (!results[step.key]) return;
+    }
+  }
+
+  // 回傳這一步的結果。以前做好的直接拿來用。失敗時存下原因，回傳 null。
+  async function runStep(checkId, step, given) {
+    const [begun] = await sql(
+      `INSERT INTO check_steps (check_id, step, status) VALUES (?, ?, 'running')
+       ON CONFLICT DO UPDATE SET status = 'running', attempt = attempt + 1, error = NULL WHERE status <> 'done'
+       RETURNING attempt`, [checkId, step.key]);
+    if (begun) {
+      let result;
+      try {
+        result = await step.run(given);
+      } catch (problem) {
+        await sql("UPDATE check_steps SET status = 'failed', error = ? WHERE check_id = ? AND step = ? AND status = 'running' AND attempt = ?",
+          [problem.message, checkId, step.key, begun.attempt]);
+        return null;
+      }
+      await sql("UPDATE check_steps SET status = 'done', result = ?, error = NULL WHERE check_id = ? AND step = ? AND status <> 'done'",
+        [JSON.stringify(result), checkId, step.key]);
+    }
+    // 兩個分頁做同一步時，先做完的算
+    const [{ result }] = await sql("SELECT result FROM check_steps WHERE check_id = ? AND step = ?", [checkId, step.key]);
+    return JSON.parse(result);
+  }
+
+  // 這個版本最近一次的檢查，還沒檢查過時是 null。它不會問 agent。
+  //   status       "running" 這一頁正在檢查、"done" 完成、"failed" 有一步失敗，
+  //                或 "interrupted" 停在一半，例如網頁關掉了，也可能是另一個分頁正在檢查
+  //   steps        每一步的 { key, name, status, error }，status 也可能是 "waiting"（還沒開始）
+  //   step         現在做到、或停在哪一步。完成時是 null
+  //   error        失敗的原因，其他時候是 null
+  //   suggestions  建議，照行號排
+  async function getCheck(versionId) {
+    const [check] = await sql("SELECT * FROM checks WHERE version_id = ? ORDER BY id DESC LIMIT 1", [versionId]);
+    if (!check) return null;
+    const rows = await sql("SELECT step, status, error FROM check_steps WHERE check_id = ?", [check.id]);
+    const suggestions = await sql("SELECT * FROM suggestions WHERE check_id = ? ORDER BY line, id", [check.id]);
+    const steps = STEPS.map(({ key, name }) => {
+      const row = rows.find(one => one.step === key);
+      return { key, name, status: row?.status ?? "waiting", error: row?.error ?? null };
+    });
+    const step = check.finished_at ? null : steps.find(one => one.status !== "done");
+    const status = !step ? "done" : step.status === "failed" ? "failed" : running === versionId ? "running" : "interrupted";
+    return {
+      checkId: check.id, versionId, status, finishedAt: check.finished_at, steps, step, error: step?.error ?? null,
+      suggestions: suggestions.map(suggestion),
+    };
+  }
+
+  return { runCheck, getCheck };
+}
+
+function suggestion(row) {
+  return {
+    suggestionId: row.id,
+    kind: row.kind,
+    line: row.line,
+    quote: row.quote,
+    concept: row.concept,
+    conceptId: row.concept_id,
+    explainedLine: row.explained_line,
+    importance: row.importance,
+    ...words(row),
+  };
+}
+
+// 給講師看的理由和建議
+function words({ concept, line, explained_line: explained }) {
+  if (explained === null) {
+    return {
+      reason: `「${concept}」不是已教概念，講義也沒有解釋它。`,
+      advice: `在這裡以前先解釋「${concept}」，或換成新生學過的說法。`,
+    };
+  }
+  return {
+    reason: `「${concept}」不是已教概念。第 ${line} 行就用到它，第 ${explained} 行才開始解釋，所以解釋太晚出現。`,
+    advice: `把第 ${explained} 行開始的解釋移到這裡以前，或在這裡先說明「${concept}」是什麼。`,
+  };
+}

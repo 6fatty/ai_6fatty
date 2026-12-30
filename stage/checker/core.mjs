@@ -2,8 +2,8 @@
 //
 //   const checker = createChecker({ sql: db.sql, ask });
 //   sql(sql, params)         執行一句 SQL，和 db.js 的 db.sql 一樣
-//   ask(question, { agent })  問 agent，回傳文字，和 agent.js 的 agent.ask 一樣。現在還沒有規則用到，所以網頁還沒給。
-//                             網頁給的時候，每個 agent 的名字要直接寫在 agent.ask( 裡，VCStage 才看得出這一頁用到誰
+//   ask(question, { agent })  問 agent，回傳文字，和 agent.js 的 agent.ask 一樣。
+//                             每個 agent 的名字要直接寫在網頁的 agent.ask( 裡，VCStage 才看得出這一頁用到誰
 //   fetch                    讀 HackMD 和上傳 PDF 用的。不給時用瀏覽器的 fetch
 //
 // 要加新的規則時：在這個資料夾新增一個檔案，匯出一個拿 { sql, ask } 的函式，再在下面加一行。
@@ -11,14 +11,17 @@
 //
 // 檔名用 .mjs，因為有些 Windows 電腦會把 .js 當成純文字送出，import 就會失敗。
 
+import { checks } from "./checks.mjs";
 import { concepts } from "./concepts.mjs";
 import { handouts } from "./handouts.mjs";
 
 export { CheckerError } from "./error.mjs";
 
 export function createChecker({ sql, ask, fetch = (...args) => globalThis.fetch(...args) }) {
+  const known = concepts({ sql });
   return {
     ...handouts({ sql, fetch }),
-    ...concepts({ sql }),
+    ...known,
+    ...checks({ sql, ask, listConcepts: known.listConcepts }),
   };
 }

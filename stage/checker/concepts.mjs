@@ -139,14 +139,14 @@ function oneName(name) {
   return wanted;
 }
 
-const clean = name => name.normalize("NFC").trim().replace(/\s+/g, " ");
+export const clean = name => name.normalize("NFC").trim().replace(/\s+/g, " ");
 
 // 同一次輸入裡重複的名稱只留第一個。和資料庫的 NOCASE 一樣，只有英文字母不分大小寫。
 function different(names) {
   return names.filter((name, index) => names.findIndex(other => sameName(other, name)) === index);
 }
 
-function sameName(one, other) {
+export function sameName(one, other) {
   const key = name => name.replace(/[A-Z]/g, letter => letter.toLowerCase());
   return key(one) === key(other);
 }

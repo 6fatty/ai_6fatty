@@ -6,6 +6,7 @@
 <title>講義品質檢查員</title>
 <link rel="stylesheet" href="/static/look.css">
 <link rel="stylesheet" href="screens/concepts.css">
+<link rel="stylesheet" href="screens/check.css">
 <style>
   :where(:root){color-scheme:light dark}   /* 外觀選了一直淺色或深色時，用外觀的 */
   *{box-sizing:border-box}
@@ -93,6 +94,7 @@
 <main id="screen"></main>
 
 <script src="db.js"></script>
+<script src="agent.js"></script>
 <script type="module">
   // 一次只有一個畫面。網址的 # 後面決定是哪一個：#/ 是講義清單，#/handout/3 是編號 3 的講義，#/concepts 是已教概念。
   // 要加畫面時：在 screens/ 新增一個檔案，再在 open() 加一行。畫面給 refresh()，資料改變時會呼叫它。
@@ -101,7 +103,11 @@
   import { handoutScreen } from "./screens/handout.mjs";
   import { conceptsScreen } from "./screens/concepts.mjs";
 
-  const checker = createChecker({ sql: db.sql });
+  // 每個 agent 的名字都直接寫在 agent.ask( 裡，VCStage 才看得出這一頁用到誰
+  const agents = {
+    "拆解員": question => agent.ask(question, { agent: "拆解員" }),
+  };
+  const checker = createChecker({ sql: db.sql, ask: (question, { agent: name }) => agents[name](question) });
   let root = document.getElementById("screen"), screen;
 
   function open() {

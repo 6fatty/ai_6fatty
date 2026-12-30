@@ -1,0 +1,41 @@
+/* 檢查的狀態、標色的句子和展開的建議。共用的樣子（.page、.card、.bar、button）在 index.html。 */
+
+.bar .start{flex:none;white-space:nowrap}
+.bar .start[hidden]{display:none}
+.check{margin:0 0 28px;padding:14px 18px}
+.check .says{margin:0;overflow-wrap:anywhere}
+.check .steps{margin:8px 0 0;padding-left:24px;font-size:14px;color:var(--page-ink2)}
+.check .steps[hidden]{display:none}
+.check .steps .running{font-weight:600;color:var(--ink)}
+.check .steps .failed{color:var(--page-bad)}
+
+/* 標色的句子。不換字的顏色，所以淺色和深色都看得清楚 */
+.handout .marked{cursor:pointer;color:inherit;background:var(--warn-soft);box-shadow:inset 0 -2px var(--warn)}
+.handout mark.marked{padding:2px 0}
+.handout .marked:hover,.handout .marked.opened{box-shadow:inset 0 -2px var(--warn),inset 0 0 0 999px color-mix(in srgb,var(--warn) 18%,transparent)}
+
+/* 看起來小，但是能按的範圍有 44 像素（::after） */
+.handout .mark-open{scroll-margin:80px;position:relative;display:inline-block;min-width:0;min-height:0;margin:0 6px;padding:0 8px;vertical-align:baseline;
+  font:600 12px/1.7 var(--font);white-space:nowrap;color:var(--ink);background:var(--page-panel);border:1px solid var(--warn);
+  border-radius:calc(6px * var(--corners))}
+.handout .mark-open:hover{background:var(--warn-soft)}
+.handout .mark-open::after{content:"";position:absolute;top:50%;left:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+
+.handout .suggestions{margin:8px 0 16px;padding:12px 16px;font:400 16px/1.7 var(--font);white-space:normal;overflow-wrap:anywhere;
+  color:var(--ink);background:var(--page-panel);border:1px solid var(--page-line);border-left:4px solid var(--warn);
+  border-radius:calc(8px * var(--corners))}
+.handout .suggestion + .suggestion{margin-top:12px;padding-top:12px;border-top:1px solid var(--page-line)}
+.handout .suggestions p{margin:4px 0 0}
+.handout .suggestions b{margin-right:8px;color:var(--page-ink2)}
+
+/* 程式碼和表格可以左右捲，建議留在看得到的地方 */
+.handout pre,.handout .table{container-type:inline-size}
+.handout pre .suggestions,.handout .table .suggestions{position:sticky;left:0;width:100cqw}
+.handout pre .suggestions{background:var(--page-bg)}
+.handout .table .suggestions-row td{padding:0;border:0}
+.handout .table .suggestions{width:calc(100cqw - 2px);margin:8px 0}
+
+@media (max-width:560px){
+  .bar{gap:10px}
+  .bar .start{padding:0 14px}
+}
