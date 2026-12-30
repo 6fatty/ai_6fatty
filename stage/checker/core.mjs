@@ -19,7 +19,7 @@ import { handouts } from "./handouts.mjs";
 export { CheckerError } from "./error.mjs";
 
 export function createChecker({ sql, ask, fetch = (...args) => globalThis.fetch(...args) }) {
-  const known = concepts({ sql }), checking = checks({ sql, ask, listConcepts: known.listConcepts });
+  const known = concepts({ sql }), checking = checks({ sql, ask, listConcepts: known.listConcepts, addAlias: known.addAlias });
   return {
     ...handouts({ sql, fetch }),
     ...known,

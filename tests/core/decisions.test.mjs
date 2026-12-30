@@ -140,6 +140,14 @@ test("講義清單的檢查狀態：還沒檢查、做到一半、失敗，和�
   assert.deepEqual((await states()).find(([id]) => id === other.handoutId), [other.handoutId, "none", 0, 0]);
 });
 
+test("檢查停下來等講師回答問題時，講義清單的狀態也是這樣", async () => {
+  const checker = newChecker({ ask: fakeAgent({ concepts: [{ ...found("累加表", 1), maybe_same_as: "前綴和" }] }) });
+  await checker.addConcepts(["前綴和"], { taught: true });
+  const { versionId } = await checker.importHandout({ sourceKind: "pdf", source: "a.pdf", title: "a", content: "用累加表。" });
+  assert.equal((await checker.runCheck(versionId)).status, "asking");
+  assert.equal((await checker.listCheckStates())[0].status, "asking");
+});
+
 test("真的 shell/db.py 也可以做決定、改變決定，和讀檢查狀態", async t => {
   const start = await checked({ sql: shellDatabase(t) }), { checker, versionId, ids } = start;
   await checker.acceptSuggestion(ids[0], { text: "先教前綴和。" });

@@ -1,10 +1,11 @@
 // 檢查：照順序做每一步，存下每一步的結果。一次檢查屬於講義的一個版本。
 //
-// 要加一步時，在 STEPS 加一項。run 拿到 { lines, results, ask, listConcepts }，results 是前面每一步的結果（key → 結果），
+// 要加一步時，在 STEPS 加一項。run 拿到 { lines, results, ask, listConcepts, listDifferent }，results 是前面每一步的結果（key → 結果），
 // 回傳這一步的結果，會存成 JSON。最後一步一定是 suggest：資料庫看到它做完，就把建議存好，檢查也算完成（Migration 006）。
 
 import { askConcepts } from "./analyst.mjs";
 import { CheckerError } from "./error.mjs";
+import { questions } from "./questions.mjs";
 import { findUntaught } from "./untaught.mjs";
 
 const STEPS = [
@@ -14,16 +15,18 @@ const STEPS = [
   },
   {
     key: "suggest", name: "比對已教概念",
-    run: async ({ lines, results, listConcepts }) =>
-      ({ suggestions: findUntaught({ found: results.concepts.concepts, known: await listConcepts(), lines }) }),
+    run: async ({ lines, results, listConcepts, listDifferent }) =>
+      ({ suggestions: findUntaught({ found: results.concepts.concepts, known: await listConcepts(), different: await listDifferent(), lines }) }),
   },
 ];
 
-export function checks({ sql, ask, listConcepts }) {
+export function checks({ sql, ask, listConcepts, addAlias }) {
+  const { noteQuestions, openQuestions, answerQuestion, listDifferent } = questions({ sql, listConcepts, addAlias });
   let running = null;   // 這一頁正在檢查的版本。agent 一次只能回答一個問題，所以一次只檢查一個
 
   // 檢查講義的一個版本，做完或失敗時回傳 getCheck 的結果。只有講師按了按鈕才可以呼叫，因為它會問 agent。
   // 上一次檢查還沒做完時，從停下來的那一步繼續，做好的步驟不再做。
+  // 拆解概念以後，有名稱要問講師時就停下來（"asking"），全部回答完再呼叫一次才會往下做。
   async function runCheck(versionId) {
     if (running !== null) throw new CheckerError("checking", "還有一次檢查沒做完，一次只能做一個。請等它完成，再試一次。");
     running = versionId;
@@ -43,8 +46,13 @@ export function checks({ sql, ask, listConcepts }) {
     const [{ id }] = await sql("SELECT MAX(id) AS id FROM checks WHERE version_id = ?", [versionId]);
     const lines = version.content.split("\n"), results = {};
     for (const step of STEPS) {
-      results[step.key] = await runStep(id, step, { lines, results, ask, listConcepts });
+      results[step.key] = await runStep(id, step, { lines, results, ask, listConcepts, listDifferent });
       if (!results[step.key]) return;
+      if (step.key === "concepts") {
+        const { concepts } = results.concepts;
+        await noteQuestions(id, concepts);
+        if ((await openQuestions(id, concepts, lines)).length) return;
+      }
     }
   }
 
@@ -72,17 +80,18 @@ export function checks({ sql, ask, listConcepts }) {
   }
 
   // 這個版本最近一次的檢查，還沒檢查過時是 null。它不會問 agent。
-  //   status       "running" 這一頁正在檢查、"done" 完成、"failed" 有一步失敗，
+  //   status       "running" 這一頁正在檢查、"asking" 等講師回答 questions、"done" 完成、"failed" 有一步失敗，
   //                或 "interrupted" 停在一半，例如網頁關掉了，也可能是另一個分頁正在檢查
   //   steps        每一步的 { key, name, status, error }，status 也可能是 "waiting"（還沒開始）
   //   step         現在做到、或停在哪一步。完成時是 null
   //   error        失敗的原因，其他時候是 null
+  //   questions    要問講師的名稱（questions.mjs 的 openQuestions），status 不是 "asking" 時是空的
   //   suggestions  建議，照行號排。decision 是講師的決定 { choice, text, reason }（decisions.mjs），還沒決定時是 null
   //   undecided    還有幾條建議沒決定
   async function getCheck(versionId) {
     const [check] = await sql("SELECT * FROM checks WHERE version_id = ? ORDER BY id DESC LIMIT 1", [versionId]);
     if (!check) return null;
-    const rows = await sql("SELECT step, status, error FROM check_steps WHERE check_id = ?", [check.id]);
+    const rows = await sql("SELECT step, status, error, CASE WHEN step = 'concepts' THEN result END AS result FROM check_steps WHERE check_id = ?", [check.id]);
     const suggestions = await sql(`SELECT s.*, d.choice, d.text, d.reason FROM suggestions s LEFT JOIN decisions d ON d.suggestion_id = s.id
       WHERE s.check_id = ? ORDER BY s.line, s.id`, [check.id]);
     const steps = STEPS.map(({ key, name }) => {
@@ -90,11 +99,20 @@ export function checks({ sql, ask, listConcepts }) {
       return { key, name, status: row?.status ?? "waiting", error: row?.error ?? null };
     });
     const step = check.finished_at ? null : steps.find(one => one.status !== "done");
-    const status = statusOf({ versionId, finished: !step, failed: step?.status === "failed" });
+    const open = step && running !== versionId ? await questionsOf(check, rows) : [];
+    const status = !step ? "done" : open.length ? "asking" : step.status === "failed" ? "failed" : running === versionId ? "running" : "interrupted";
     return {
-      checkId: check.id, versionId, status, finishedAt: check.finished_at, steps, step, error: step?.error ?? null,
+      checkId: check.id, versionId, status, finishedAt: check.finished_at, steps, step, error: open.length ? null : step?.error ?? null,
+      questions: open,
       suggestions: suggestions.map(suggestion), undecided: suggestions.filter(one => !one.choice).length,
     };
+  }
+
+  async function questionsOf(check, rows) {
+    const result = rows.find(one => one.step === "concepts")?.result;
+    if (!result) return [];
+    const [{ content }] = await sql("SELECT content FROM handout_versions WHERE id = ?", [check.version_id]);
+    return openQuestions(check.id, JSON.parse(result).concepts, content.split("\n"));
   }
 
   // 每一份講義最新的版本檢查到哪裡，給講義清單用，最近匯入的在前面。它不會問 agent。
@@ -103,24 +121,19 @@ export function checks({ sql, ask, listConcepts }) {
   async function listCheckStates() {
     const rows = await sql(
       `SELECT v.handout_id, v.id AS version_id, c.id AS check_id, c.finished_at,
-              EXISTS (SELECT 1 FROM check_steps WHERE check_id = c.id AND status = 'failed') AS failed,
               (SELECT COUNT(*) FROM suggestions WHERE check_id = c.id) AS suggestions,
               (SELECT COUNT(*) FROM suggestions s WHERE check_id = c.id
                  AND NOT EXISTS (SELECT 1 FROM decisions WHERE suggestion_id = s.id)) AS undecided
        FROM handout_versions v LEFT JOIN checks c ON c.id = (SELECT MAX(id) FROM checks WHERE version_id = v.id)
        WHERE v.id IN (SELECT MAX(id) FROM handout_versions GROUP BY handout_id) ORDER BY v.id DESC`);
-    return rows.map(row => ({
+    return Promise.all(rows.map(async row => ({
       handoutId: row.handout_id, versionId: row.version_id,
-      status: row.check_id === null ? "none"
-        : statusOf({ versionId: row.version_id, finished: row.finished_at !== null, failed: row.failed === 1 }),
+      status: row.check_id === null ? "none" : row.finished_at ? "done" : (await getCheck(row.version_id)).status,
       suggestions: row.suggestions, undecided: row.undecided,
-    }));
+    })));
   }
 
-  const statusOf = ({ versionId, finished, failed }) =>
-    finished ? "done" : failed ? "failed" : running === versionId ? "running" : "interrupted";
-
-  return { runCheck, getCheck, listCheckStates };
+  return { runCheck, getCheck, listCheckStates, answerQuestion };
 }
 
 function suggestion(row) {

@@ -86,7 +86,7 @@ function checkWords(check) {
     if (!check.suggestions) return "檢查完成，沒有建議";
     return check.undecided ? `檢查完成，還有 ${check.undecided} 條建議沒處理` : "檢查完成，建議都處理好了";
   }
-  return { running: "檢查中", failed: "檢查失敗", interrupted: "檢查停在一半" }[check?.status] ?? "還沒檢查";
+  return { running: "檢查中", asking: "檢查停下來，等你回答問題", failed: "檢查失敗", interrupted: "檢查停在一半" }[check?.status] ?? "還沒檢查";
 }
 
 function item(handout, check) {
