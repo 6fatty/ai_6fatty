@@ -25,24 +25,43 @@ export function checks({ sql, ask, listConcepts }) {
   // 檢查講義的一個版本，做完或失敗時回傳 getCheck 的結果。只有講師按了按鈕才可以呼叫，因為它會問 agent。
   // 上一次檢查還沒做完時，從停下來的那一步繼續，做好的步驟不再做。
   async function runCheck(versionId) {
+    return run(versionId, STEPS);
+  }
+
+  // 只拆解概念，不做完整的檢查。以前拆解過這個版本時，不再問 agent。以後檢查這個版本時，會接著它做。
+  // 會問 agent，所以也只有講師按了按鈕才可以呼叫。失敗的原因在 getCheck 的結果裡。
+  async function breakDown(versionId) {
+    if (await breakdown(versionId)) return getCheck(versionId);
+    return run(versionId, STEPS.slice(0, STEPS.findIndex(step => step.key === "concepts") + 1));
+  }
+
+  // 這個版本最近一次拆解出來的概念，樣子和 askConcepts 的一樣。還沒拆解過時是 null。
+  async function breakdown(versionId) {
+    const [row] = await sql(
+      `SELECT result FROM check_steps JOIN checks ON checks.id = check_id
+       WHERE version_id = ? AND step = 'concepts' AND status = 'done' ORDER BY check_id DESC LIMIT 1`, [versionId]);
+    return row ? JSON.parse(row.result).concepts : null;
+  }
+
+  async function run(versionId, steps) {
     if (running !== null) throw new CheckerError("checking", "還有一次檢查沒做完，一次只能做一個。請等它完成，再試一次。");
     running = versionId;
     try {
-      await runSteps(versionId);
+      await runSteps(versionId, steps);
     } finally {
       running = null;
     }
     return getCheck(versionId);
   }
 
-  async function runSteps(versionId) {
+  async function runSteps(versionId, steps) {
     const [version] = await sql("SELECT content FROM handout_versions WHERE id = ?", [versionId]);
     if (!version) throw new CheckerError("no_handout", "找不到這份講義。請回到講義清單，再選一次。");
     await sql(`INSERT INTO checks (version_id) SELECT ?1
       WHERE NOT EXISTS (SELECT 1 FROM checks WHERE version_id = ?1 AND finished_at IS NULL)`, [versionId]);
     const [{ id }] = await sql("SELECT MAX(id) AS id FROM checks WHERE version_id = ?", [versionId]);
     const lines = version.content.split("\n"), results = {};
-    for (const step of STEPS) {
+    for (const step of steps) {
       results[step.key] = await runStep(id, step, { lines, results, ask, listConcepts });
       if (!results[step.key]) return;
     }
@@ -95,7 +114,7 @@ export function checks({ sql, ask, listConcepts }) {
     };
   }
 
-  return { runCheck, getCheck };
+  return { runCheck, breakDown, breakdown, getCheck };
 }
 
 function suggestion(row) {

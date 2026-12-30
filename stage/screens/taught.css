@@ -1,0 +1,18 @@
+/* 上完課更新已教概念的畫面。清單和訊息的樣子在 concepts.css。 */
+
+.taught-page .lead{overflow-wrap:anywhere}
+.taught-page h2{margin:0;font-size:20px}
+.taught-page .hint{margin:4px 0 12px}
+.taught-page .before{margin-top:36px}
+.taught-page :is(.ask,.none){margin:0;padding:18px 20px}
+.taught-page .ask p{margin:0 0 14px;overflow-wrap:anywhere}
+.taught-page form > button{margin-top:16px}
+.taught-page .pick{display:flex;align-items:center;gap:14px;min-height:44px;cursor:pointer}
+.taught-page .pick input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--accent-fill)}
+.taught-page strong{display:block}
+.taught-page .concept .maybe{margin-top:4px;color:var(--ink)}
+.taught-page .badge{flex:none;padding:2px 10px;font-size:14px;color:var(--ink);background:var(--accent-soft);border-radius:calc(8px * var(--corners))}
+
+/* 講義的畫面裡，到這一頁的連結 */
+.after-class{margin:-16px 0 28px;font-size:14px}
+.after-class a{display:inline-flex;align-items:center;min-height:44px}

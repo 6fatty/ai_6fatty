@@ -2,7 +2,7 @@
 
 .bar .start{flex:none;white-space:nowrap}
 .bar .start[hidden]{display:none}
-.check{margin:0 0 28px;padding:14px 18px}
+.card.check{margin:0 0 28px;padding:14px 18px}
 .check .says{margin:0;overflow-wrap:anywhere}
 .check .steps{margin:8px 0 0;padding-left:24px;font-size:14px;color:var(--page-ink2)}
 .check .steps[hidden]{display:none}

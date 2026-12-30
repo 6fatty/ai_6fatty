@@ -13,7 +13,7 @@ export function conceptsScreen(root, checker) {
       <form class="card add">
         <label for="names">新增概念</label>
         <textarea id="names" rows="3" autocomplete="off" spellcheck="false" aria-describedby="names-hint" placeholder="例如：變數、條件判斷、迴圈"></textarea>
-        <p class="hint" id="names-hint">可以一次輸入幾個，用換行或頓號隔開。</p>
+        <p class="hint" id="names-hint">可以一次輸入幾個，用換行或頓號隔開。也可以打開以前上過的講義，按「更新已教概念」。</p>
         <div class="row">
           <label class="check"><input type="checkbox" checked>這些已經教過</label>
           <button type="submit">新增</button>

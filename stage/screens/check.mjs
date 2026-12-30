@@ -59,6 +59,9 @@ function words({ status, steps, step, error, suggestions }) {
     return `正在檢查，第 ${at} 步，共 ${steps.length} 步：${step.name}。可能要等幾分鐘，請不要關掉或重新整理這一頁。`;
   }
   if (status === "failed") return `檢查停在「${step.name}」。${error}`;
+  if (status === "interrupted" && step.status === "waiting") {
+    return `前面的步驟做好了，還沒做「${step.name}」。按上方的「繼續檢查」，會從這一步接著做。`;
+  }
   if (status === "interrupted") {
     return `上次檢查停在「${step.name}」，可能是網頁關掉了。按上方的「繼續檢查」，會從這一步接著做。`
       + "如果另一個分頁正在檢查，請等它做完。";

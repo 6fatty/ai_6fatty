@@ -33,7 +33,7 @@ export function handoutScreen(root, checker, handoutId) {
         name.textContent = handout.title;
         original.hidden = !handout.sourceUrl;
         if (handout.sourceUrl) original.href = handout.sourceUrl;
-        page.replaceChildren(card.element, ...(handout.sourceKind === "pdf" ? [pdfNote()] : []), article);
+        page.replaceChildren(card.element, afterClass(handoutId), ...(handout.sourceKind === "pdf" ? [pdfNote()] : []), article);
         drawn = now;
       }
       shown = handout;
@@ -50,6 +50,12 @@ export function handoutScreen(root, checker, handoutId) {
 
   show();
   return { refresh: show };
+}
+
+function afterClass(handoutId) {
+  const link = element("a", "", "上完課了？更新已教概念");
+  link.href = `#/handout/${handoutId}/taught`;
+  return element("p", "after-class", link);
 }
 
 function pdfNote() {
