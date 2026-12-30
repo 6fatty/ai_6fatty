@@ -3,6 +3,9 @@
 A command has no student in front of it. So it does only what has nothing to choose: decide_send() and agent_link.use()
 say that. For everything else it changes nothing, and a WindowRequest opens the 確認視窗 in VCStage. That request agrees
 to nothing: it only says which window to open. delete always ends there.
+
+make_agent and delete_agent are of the 內建工具 (shell/builtin_tool.py). The student agreed in VansPod, so they open no window.
+shell/agent.py does not have them.
 """
 
 from __future__ import annotations
@@ -12,15 +15,17 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from . import agent_files, agent_link, agent_make, agent_names, space_agents
+from . import agent_files, agent_first_tools, agent_link, agent_make, agent_names, own_agents_work, space_agents
+from .agent_compare import is_sent
 from .agent_files import ALL_TOOLS, file_name_problem
-from .agent_work import CHOOSE_FIRST, Desk, Plan, Stop, no_such_file, stops
+from .agent_work import CHOOSE_FIRST, MESSAGES, Desk, Plan, Stop, no_such_file, stops
 from .mitac import MitacClient
 from .project_agents import ProjectAgents, plan_of
 
 REQUEST_SECONDS = 600
 MOST_LISTED = 100
 NOT_MADE = "模擬模式，沒有真的建立。"
+TOOLS_STAY = "「工具」那一行改了，但是沒有送出：它只在第一次接上工具時用。要換工具，請學生在「連線設定」點這個 agent 的名字，在視窗裡勾。"
 # These need the student. All other codes are an error, and no window helps.
 CHOOSE = {"waiting", "name_used", "old_agent_gone", "no_space", *CHOOSE_FIRST}
 WHY = {
@@ -112,15 +117,24 @@ def asks_all_tools(desk: Desk, plan: Plan) -> bool:
     if plan.window == "continue" and any(work.get("agent_asked") for work in known):
         return False   # it goes on with the settings from before
     if plan.kind != "make":   # the 建立記錄 of a new agent is of another one, maybe of another person
-        known.append(agent_files.record_to_use(desk.place, agents, plan.file, agent_files.read_record(desk.root, plan.file)))
+        record = agent_files.record_to_use(desk.place, agents, plan.file, agent_files.read_record(desk.root, plan.file))
+        if record and agent_first_tools.are_connected(record):
+            return False   # this press sends no tools
+        known.append(record)
     return ALL_TOOLS not in [one["sent"]["tools"] for one in known if one and "sent" in one]
 
 
 def is_changed(desk: Desk, file: str) -> bool:
     """Is the file newer than what the platform got? After 繼續 and 修好它."""
     found, record = agent_files.read_all(desk.root).get(file), agent_files.read_record(desk.root, file)
-    return bool(found and found.settings and record) and any(
-        record["sent"][key] != value for key, value in vars(found.settings).items())
+    return bool(found and found.settings and record) and not is_sent(found.settings, record)
+
+
+def tools_stay(desk: Desk, file: str) -> bool:
+    """Does the file have another line 工具 than the first tools that were connected? No command sends it."""
+    found, record = agent_files.read_all(desk.root).get(file), agent_files.read_record(desk.root, file)
+    return bool(found and found.settings and record) and agent_first_tools.are_connected(record) \
+        and found.settings.tools != record["sent"]["tools"]
 
 
 # --- the requests for a window (section 5.3)
@@ -192,17 +206,21 @@ class Commands:
 
     rows: the list of this project as the platform says now: server.agents_for_command().
     space: the Space of a project with no agent 名單, or None. url: the address of VCStage for the student.
-    before: runs before each command. read_space: asks the platform for list, and step 2 gets the same answer."""
+    before: runs before each command. read_space: asks the platform for list, and step 2 gets the same answer.
+    other_source: the commands of the agent 來源 that the project uses now, or None for Agent Builder (peas_commands.py)."""
 
     def __init__(self, agents: ProjectAgents, rows: Callable[[], dict], space: Callable[[], int | None], url: str,
                  mock: bool = False, before: Callable[[], None] = lambda: None,
                  clock: Callable[[], float] = time.monotonic,
-                 read_space: Callable[[MitacClient, int], space_agents.Space] = space_agents.read_space):
+                 read_space: Callable[[MitacClient, int], space_agents.Space] = space_agents.read_space,
+                 other_source: Callable[[WindowRequests], dict[str, Callable[[dict], dict]] | None] = lambda _requests: None):
         self._agents, self._rows, self._space, self._url = agents, rows, space, url
-        self._mock, self._before, self._read_space = mock, before, read_space
+        self._mock, self._before, self._read_space, self._other_source = mock, before, read_space, other_source
         self.requests = WindowRequests(clock)
         self._commands = {"status": self._status, "list": self._list, "use": self._use, "send": self._send,
-                          "delete": self._delete}
+                          "delete": self._delete,
+                          "make_agent": lambda given: own_agents_work.make(self._agents, given),
+                          "delete_agent": lambda given: own_agents_work.delete(self._agents, given)}
 
     def knows(self, name: str) -> bool:
         return name in self._commands
@@ -210,7 +228,7 @@ class Commands:
     def run(self, name: str, given: dict) -> dict:
         try:
             self._before()
-            answer = self._commands[name](given)
+            answer = (self._other_source(self.requests) or self._commands)[name](given)
         except Stop as stop:
             answer = failed(stop.result(None))
         return {**answer, "message": NOT_MADE + answer["message"]} if self._mock else answer
@@ -230,17 +248,14 @@ class Commands:
         rows = [row for row in listed["agents"] if file in (None, row["file"])]
         if file and not rows:
             raise no_such_file(file)
-        last, says = self.requests.now(), []
-        if last:
-            says.append(REQUEST_SAYS[last.state] if last.result is None else
-                        "學生選好了，已經做完。" if last.result.get("ok") else f"學生按了，但是沒有完成：{last.result['message']}")
+        last = self.requests.now()
         message = "".join([f"這個專案有 {len(rows)} 個 agent。" if file is None else f"這是「{rows[0]['name']}」的狀態。",
                            "" if listed["logged_in"] else "學生還沒登入，所以只看了專案裡的檔案。",
-                           listed["note"] or "", *says])
+                           listed["note"] or "", *request_says(last)])
         return {"ok": True, "result": "status", "message": message, "logged_in": listed["logged_in"],
                 "agents": [{**{key: row[key] for key in ROW_FIELDS}, "made_here": row["file"] is not None} for row in rows],
                 "other_pages": listed["pages"], "details": listed["details"],
-                "request": last and {**last.window, "state": last.state, "message": says[0]}}
+                "request": about_request(last)}
 
     def _list(self, given: dict) -> dict:
         words = given["search"].strip().lower() if isinstance(given.get("search"), str) else ""
@@ -282,6 +297,8 @@ class Commands:
             result = {**second, "notes": list(dict.fromkeys([*notes, *second["notes"]]))}
         if not result["ok"]:
             return self._ended(result, window)
+        if self._agents.look(lambda desk: {"stay": tools_stay(desk, file)}).get("stay"):
+            result = {**result, "notes": [*result["notes"], TOOLS_STAY]}
         return done(what, step, result)
 
     def _send_once(self, file: str) -> tuple[str, Step | None, dict]:
@@ -312,7 +329,7 @@ class Commands:
         if not result["ok"]:
             asked = result.get("window")   # of agent_link.MustAsk
             return self._ended({**result, "why": asked and ("name_used" if asked.get("want") else "not_ready")}, asked or window)
-        return answer_of(result, "connected", f"「{result['name']}」接上了，網頁可以找它了。它是別的地方做的，這裡只能用，不能改。")
+        return answer_of(result, "connected", f"「{result['name']}」接上了，網頁可以找它了。{MESSAGES['not_yours']}")
 
     def _delete(self, given: dict) -> dict:
         """Only the window. The plan says before that why VCStage could not delete it."""
@@ -332,8 +349,7 @@ class Commands:
         why = WHY.get(result.get("why") or WHY_OF.get(result["code"]))
         if result["code"] == "name_used":   # the title of the question that the student gets
             why = result["plan"]["title"] + "。" if result.get("plan") else WHY["name_used"]
-        return {"ok": False, "code": "waiting", "file": window.get("file"), "why": why or result["message"], "url": self._url,
-                "message": f"要由學生選。VCStage 已經準備好視窗。請學生看 {self._url}，按好以後告訴你。"}
+        return must_choose(window, why or result["message"], self._url)
 
 
 # --- the answers
@@ -344,6 +360,23 @@ def checked_file(file) -> str:
     if not isinstance(file, str) or file_name_problem(file):
         raise no_such_file()
     return file
+
+
+def request_says(last: WindowRequest | None) -> list[str]:
+    """How the last window for the student is now, for the message of status."""
+    if last is None:
+        return []
+    return [REQUEST_SAYS[last.state] if last.result is None else
+            "學生選好了，已經做完。" if last.result.get("ok") else f"學生按了，但是沒有完成：{last.result['message']}"]
+
+
+def about_request(last: WindowRequest | None) -> dict | None:
+    return last and {**last.window, "state": last.state, "message": request_says(last)[0]}
+
+
+def must_choose(window: dict, why: str, url: str) -> dict:
+    return {"ok": False, "code": "waiting", "file": window.get("file"), "why": why, "url": url,
+            "message": f"要由學生選。VCStage 已經準備好視窗。請學生看 {url}，按好以後告訴你。"}
 
 
 def failed(result: dict) -> dict:

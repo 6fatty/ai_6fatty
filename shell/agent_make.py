@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Callable
 
-from . import agent_files, agent_link, agent_list, agent_names, chat_partner
+from . import agent_files, agent_first_tools, agent_link, agent_list, agent_names, chat_partner
+from .agent_compare import is_sent
 from .agent_files import ALL_TOOLS, Place, same_text
 from .agent_steps import NO_ANSWER, Steps, is_refusal, made_names, platform_name
 from .agent_tools import find_tools
@@ -112,9 +113,11 @@ def plan_resume(desk: Desk, file: str) -> Plan:
 # --- 建立 and 繼續
 
 
-def make(desk: Desk, fields: dict, space_id: int | None = None, agreed: str = "", one_more: bool = False) -> dict:
+def make(desk: Desk, fields: dict, space_id: int | None = None, agreed: str = "", one_more: bool = False,
+         by_agent: bool = False) -> dict:
     """建立. space_id: the Space that the student chose, when the project has no agent 名單 yet.
-    agreed: agent_names.check(). one_more: 再做一個, for a name that an agent of the Space has."""
+    agreed: agent_names.check(). one_more: 再做一個, for a name that an agent of the Space has.
+    by_agent: another agent makes it (own_agents_work.py)."""
     place, settings, agents = desk.place, settings_from(fields), desk.agents()
     desk.tell(name=settings.name)
     space_id = chosen_space(desk, agents, space_id)
@@ -129,7 +132,7 @@ def make(desk: Desk, fields: dict, space_id: int | None = None, agreed: str = ""
         check_tools(desk.client, space_id, settings.tools)
     desk.keep_list(agents)
     file = agent_files.create(desk.root, settings)
-    work = new_work(file, space_id, settings, agreed)
+    work = {**new_work(file, space_id, settings, agreed), **made_by(by_agent)}
     try:
         agent_files.put_work(place, work)
     except OSError:
@@ -185,14 +188,16 @@ def make_written(desk: Desk, plan: Plan, given: dict, agreed: str = "") -> dict:
 
 
 def make_in_place(desk: Desk, plan: Plan, mine: Mine, given: dict, action: Callable[..., dict], agreed: str = "",
-                  old_app: int | None = None) -> dict:
+                  old_app: int | None = None, by_agent: bool = False) -> dict:
     """A new agent for a file whose 建立記錄 has another one: 建立自己的 (agent_shared.py) and 重新建立 (agent_again.py).
 
     The old agent does not change. The 建立記錄 and the 名單 change only at the end. given["fields"]: the words that the
     student typed in 修改 before this window. action(desk, plan, given, agreed): the press, to do it again after the question of agent_names.check().
-    old_app: the new agent gets this App when VCStage made it and it has no agent."""
+    old_app: the new agent gets this App when VCStage made it and it has no agent. by_agent: as in make()."""
     record, place = mine.record, desk.place
-    settings = settings_from(given["fields"]) if given.get("fields") else mine.settings
+    settings = mine.settings   # 修改 has no tools, so the line of the file stays
+    if given.get("fields"):
+        settings = settings_from({**given["fields"], "tools": settings.tools})
     agent_names.check_own(desk, mine.file, record, settings.name,
                           lambda desk, agreed: action(desk, plan, given, agreed), plan.do, agreed, kind="make")
     replaces = {key: record[key] for key in ("agent_id", "app_id")}
@@ -204,7 +209,7 @@ def make_in_place(desk: Desk, plan: Plan, mine: Mine, given: dict, action: Calla
         except agent_files.FileChanged:
             raise Stop("file_changed")
     work = {**new_work(mine.file, record["space_id"], settings, agreed), "replaces": replaces, "old_app": old_app,
-            "old_app_names": sorted(made_names(record))}
+            "old_app_names": sorted(made_names(record)), **made_by(by_agent)}
     agent_files.remove_work(place, mine.file, record["space_id"])   # an update of the old agent. put_work would keep its fields
     agent_files.put_work(place, work)
     try:
@@ -218,6 +223,11 @@ def new_work(file: str, space_id: int, settings: agent_files.Settings, agreed: s
     return {**({"agreed": agreed} if agreed else {}),   # 繼續 must not ask again
             "kind": "make", "file": file, "space_id": space_id, "platform_name": platform_name(file),
             "sent": asdict(settings), "mcp_id": None, "tool_names": [], "agent_id": None, "app_id": None}
+
+
+def made_by(agent: bool) -> dict:
+    """The field of the work and of the 建立記錄. An agent that the student made has none, as in an older VCStage."""
+    return {"made_by_agent": True} if agent else {}
 
 
 def chosen_space(desk: Desk, agents: dict | None, space_id: int | None) -> int:
@@ -254,7 +264,7 @@ def resume(desk: Desk, file: str, agreed: str = "") -> dict:
     desk.tell(name=work["sent"]["name"])
     desk.keep_list(agents)
     result = send(desk, work)
-    if now and asdict(now) != work["sent"]:
+    if now and not is_sent(now, agent_files.read_record(desk.root, file)):
         result["notes"].append(FILE_CHANGED)
     return result
 
@@ -286,10 +296,10 @@ def already_done(root, place: Place, agents: dict | None, file: str) -> dict | N
         return None
     record = agent_files.read_record(root, file)
     now = agent_files.read_one(agent_files.settings_path(root, file)).settings
-    if record is None or now is None or record["tools_waiting"] or record["space_id"] != agents["space_id"] \
-            or not agent_files.find_made(place, record["space_id"], file) \
+    if record is None or now is None or not agent_first_tools.are_connected(record) \
+            or record["space_id"] != agents["space_id"] or not agent_files.find_made(place, record["space_id"], file) \
             or file not in agent_files.made_here(root, agents) \
-            or any(record["sent"][key] != value for key, value in asdict(now).items()):
+            or not is_sent(now, record):
         return None
     return success(file, record, [])
 
@@ -455,5 +465,6 @@ class Making(Steps):
             "platform_name": work["platform_name"], "app_id": work["app_id"], "sent": self._sent,
             **({"app_name": work["app_name"]} if work["app_name"] != work["platform_name"] else {}),
             "platform": {"description": agent["description"], "instruction": agent["instruction"]},
+            **made_by(work.get("made_by_agent") is True),
             **tools,
         }

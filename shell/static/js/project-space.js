@@ -78,8 +78,9 @@ async function rebuildList(){
 async function spaceSaved(r, text){
   if (r.status === 401) return handleAuthFail(r);
   if (r.ok){
-    SET.auth = null;   // step 3 is about the tools of this Space
-    SET.space = undefined; takeNewOrder("other");
+    forgetAuth();   // step 3 is about the tools of this Space
+    Object.assign(SET, {project: null, projectFiles: [], checked: false, limits: []});   // and so is the list
+    TO_TOP = true;
   }
   saySpace(r.ok ? text : r.data.error || "沒有換。請再試一次。", r.ok, r.ok ? null : r.data.details);
   readGoneAgain();

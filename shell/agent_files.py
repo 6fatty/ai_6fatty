@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from . import agent_first_tools
 from .agent_list import replace_file, with_file
 
 MY_TOOLS, ALL_TOOLS = "我的工具", "vans-mcp 全部"   # the two values of 工具
@@ -293,6 +294,20 @@ def write_over(root: Path, file: str, seen: str | None, change: Callable[[bytes 
         replace_file(path, new)
 
 
+def put_away(root: Path, file: str) -> None:
+    """Move the Agent 設定 to .vcstage/previous-agents/, as <file>-deleted.md. It never writes over another file: the name is not one
+    of write_over(), and an older one with this name stays. Without the Agent 設定 there is nothing to do."""
+    folder, number = root / ".vcstage" / "previous-agents", 1
+    folder.mkdir(parents=True, exist_ok=True)
+    with LOCK:
+        while (kept := folder / f"{file}-deleted{'' if number == 1 else f'-{number}'}.md").exists():
+            number += 1
+        try:
+            with_file(lambda: settings_path(root, file).rename(kept))
+        except FileNotFoundError:
+            pass
+
+
 # --- 建立記錄
 
 
@@ -304,7 +319,8 @@ RECORD_FIELDS = {
     "platform": {"description": TEXT, "instruction": TEXT},
     "mcp_id": NUMBER_OR_NONE, "tool_names": TEXTS, "made_mcp_entry": YES_NO, "tools_waiting": YES_NO,
 }
-RECORD_OPTIONAL = {"app_name": TEXT}
+# first_tools: agent_first_tools.py. made_by_agent: an agent made this one (own_agents.py)
+RECORD_OPTIONAL = {"app_name": TEXT, "first_tools": TEXT, "made_by_agent": YES_NO}
 
 
 class BrokenRecord(Exception):
@@ -381,8 +397,9 @@ def check_record(file: str, record) -> None:
     if fits(version, NUMBER) and version > RECORD_VERSION:
         raise BrokenRecord(f"建立記錄（{file}.record.json）是新版的 VCStage 寫的。請先更新 VCStage。")
     problem = record_problem(record, RECORD_FIELDS)
-    if not problem and "app_name" in record and not fits(record["app_name"], TEXT):
-        problem = "app_name 的內容不對"
+    if not problem:
+        problem = next((f"{key} 的內容不對" for key, kind in RECORD_OPTIONAL.items()
+                        if key in record and not fits(record[key], kind)), None)
     if problem:
         raise broken_record(file, problem)
 
@@ -483,7 +500,10 @@ def find_made(place: Place, space_id: int, file: str) -> dict | None:
 
 
 def record_to_use(place: Place, agents: dict | None, file: str, record):
-    """The 建立記錄 of the project. When it has none for this Space, the copy of this computer counts (section 2.6)."""
+    """The 建立記錄 of the project. When it has none for this Space, the copy of this computer counts (section 2.6).
+
+    git can put back an older one, from before the first tools were connected. That end stays: else 接上工具 could
+    bring back a tool that the student took away."""
     if agents and (record is None or isinstance(record, dict) and record["space_id"] != agents["space_id"]):
         copy = (find_made(place, agents["space_id"], file) or {}).get("record")
         try:
@@ -491,6 +511,10 @@ def record_to_use(place: Place, agents: dict | None, file: str, record):
             return copy
         except BrokenRecord:   # no copy, or a broken one
             pass
+    if isinstance(record, dict) and not agent_first_tools.are_connected(record):
+        copy = copy_of(place, file, record)
+        if copy and agent_first_tools.are_connected(copy):
+            return {**record, **{key: copy[key] for key in agent_first_tools.FIELDS if key in copy}}
     return record
 
 
@@ -510,6 +534,26 @@ def put_made(place: Place, file: str, record: dict) -> None:
     new = {**place.fields(), "space_id": record["space_id"], "agent_id": record["agent_id"], "file": file,
            "record": record}
     put(place, "agents", new, ("space_id", "file"))
+
+
+def end_first_tools(place: Place, space_id: int, agent_id: int) -> None:
+    """The student saved the tools of this agent in its window, so 接上工具 is over. Without a 建立記錄 it does nothing."""
+    def is_it(record) -> bool:
+        return isinstance(record, dict) and (record.get("space_id"), record.get("agent_id")) == (space_id, agent_id)
+
+    files = set()
+    for file, record in read_records(place.root).items():
+        if is_it(record):
+            write_record(place.root, file, agent_first_tools.ended(record))
+            files.add(file)
+    for item in read_made(place.root)["agents"]:
+        if place.has(item) and is_it(item.get("record")) and isinstance(item.get("file"), str):
+            put_made(place, item["file"], agent_first_tools.ended(item["record"]))
+            files.add(item["file"])
+    for file in files:   # a half-done 接上工具. An update of the file has a file_version, and stays
+        work = find_work(place, file, space_id)
+        if work and work.get("kind") == "update" and "file_version" not in work:
+            remove_work(place, file, space_id)
 
 
 def forget_made(place: Place, space_id: int, file: str) -> None:
@@ -542,8 +586,8 @@ def is_saved_version(work: dict | None, version: str | None) -> bool:
 
 def put_work(place: Place, work: dict) -> None:
     """Remember half-done work before the next step. It takes the place of the older work for the same file
-    and Space. A prepare has no file: there the agent on the platform counts."""
-    put(place, "work", {**work, **place.fields()}, ("space_id", "file") if "file" in work else PREPARE_KEYS)
+    and Space. A prepare, and a delete of an agent from somewhere else, have no file: there the agent on the platform counts."""
+    put(place, "work", {**work, **place.fields()}, ("space_id", "file") if "file" in work else NUMBER_KEYS)
 
 
 def remove_work(place: Place, file: str, space_id: int | None = None) -> None:
@@ -552,21 +596,29 @@ def remove_work(place: Place, file: str, space_id: int | None = None) -> None:
     change_made(place.root, change)
 
 
-PREPARE_KEYS = ("kind", "space_id", "agent_id")
+NUMBER_KEYS = ("kind", "space_id", "agent_id")
 
 
-def is_prepare(item: dict, space_id: int, agent_id: int) -> bool:
-    return tuple(item.get(key) for key in PREPARE_KEYS) == ("prepare", space_id, agent_id)
+def is_by_number(item: dict, kind: str, space_id: int, agent_id: int) -> bool:
+    return "file" not in item and tuple(item.get(key) for key in NUMBER_KEYS) == (kind, space_id, agent_id)
 
 
 def find_prepare(place: Place, space_id: int, agent_id: int) -> dict | None:
     """The half-done 準備好 of an agent that was made somewhere else, or None (section 11.6)."""
-    return next((item for item in all_work(place) if is_prepare(item, space_id, agent_id)), None)
+    return find_by_number(place, "prepare", space_id, agent_id)
+
+
+def find_by_number(place: Place, kind: str, space_id: int, agent_id: int) -> dict | None:
+    return next((item for item in all_work(place) if is_by_number(item, kind, space_id, agent_id)), None)
 
 
 def remove_prepare(place: Place, space_id: int, agent_id: int) -> None:
+    remove_by_number(place, "prepare", space_id, agent_id)
+
+
+def remove_by_number(place: Place, kind: str, space_id: int, agent_id: int) -> None:
     def change(data: dict) -> None:
-        data["work"] = [item for item in data["work"] if not (place.has(item) and is_prepare(item, space_id, agent_id))]
+        data["work"] = [item for item in data["work"] if not (place.has(item) and is_by_number(item, kind, space_id, agent_id))]
     change_made(place.root, change)
 
 
