@@ -7,43 +7,58 @@ export function listScreen(root, checker) {
     <div class="page">
       <h1>講義清單</h1>
       <p class="lead">匯入講義，發下去以前先用新生的程度檢查。<a href="#/concepts">管理已教概念</a></p>
-      <form class="card import">
+      <div class="card import">
+      <form class="hackmd">
         <label for="link">公開的 HackMD 連結</label>
         <div class="row">
           <input id="link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://hackmd.io/…">
           <button type="submit">匯入</button>
         </div>
-        <p class="hint">這個專案的資料是公開的，所以只匯入可以公開的講義。</p>
         <p class="status" role="status"></p>
       </form>
+      <form class="pdf">
+        <label for="file">或 PDF 檔案</label>
+        <div class="row">
+          <input id="file" type="file" accept=".pdf,application/pdf" required>
+          <button type="submit">上傳</button>
+        </div>
+        <p class="hint">一份最多 5 MB。檔名一樣時，會當成同一份講義的新版本。只會讀出文字，不會顯示圖片和原本的排版，公式和程式碼可能讀錯。</p>
+        <p class="status" role="status"></p>
+      </form>
+      <p class="hint">這個專案的資料是公開的，所以只匯入可以公開的講義。PDF 的原始檔案也會存進來。</p>
+      </div>
       <ul class="handouts"></ul>
       <p class="error" role="alert"></p>
     </div>`;
-  const form = root.querySelector("form"), input = root.querySelector("input"), button = root.querySelector("button");
-  const status = root.querySelector(".status"), list = root.querySelector(".handouts"), error = root.querySelector(".error");
+  const list = root.querySelector(".handouts"), error = root.querySelector(".error");
 
-  const say = (text, bad = false) => {
-    status.textContent = text;
-    status.classList.toggle("error", bad);
-  };
+  importForm(root.querySelector(".hackmd"), "正在讀 HackMD…", input => checker.importHackmd(input.value));
+  importForm(root.querySelector(".pdf"), "正在讀 PDF…", input => checker.importPdf(input.files[0]));
 
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (button.disabled) return;
-    button.disabled = true;
-    say("正在讀 HackMD…");
-    try {
-      const { status: result, handoutId } = await checker.importHackmd(input.value);
-      const { title } = await checker.getHandout(handoutId);
-      input.value = "";
-      say(`「${title}」${DONE[result]}。`);
-      await show();
-    } catch (problem) {
-      say(problem.message, true);   // 連結留在輸入框，可以直接改
-    } finally {
-      button.disabled = false;
-    }
-  });
+  function importForm(form, waiting, run) {
+    const input = form.querySelector("input"), button = form.querySelector("button"), status = form.querySelector(".status");
+    const say = (text, bad = false) => {
+      status.textContent = text;
+      status.classList.toggle("error", bad);
+    };
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      say(waiting);
+      try {
+        const { status: result, handoutId } = await run(input);
+        const { title } = await checker.getHandout(handoutId);
+        input.value = "";
+        say(`「${title}」${DONE[result]}。`);
+        await show();
+      } catch (problem) {
+        say(problem.message, true);   // 連結或檔案留著，可以直接改
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
 
   async function show() {
     try {
@@ -53,7 +68,7 @@ export function listScreen(root, checker) {
       if (!handouts.length) {
         const empty = document.createElement("li");
         empty.className = "empty";
-        empty.textContent = "還沒有講義。在上面貼一個連結，再按「匯入」。";
+        empty.textContent = "還沒有講義。在上面貼一個連結，或選一個 PDF。";
         list.append(empty);
       }
     } catch (problem) {

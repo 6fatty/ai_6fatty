@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { newChecker, shellDatabase, temporaryDatabase } from "./helpers.mjs";
+import { assertRefused, newChecker, shellDatabase, temporaryDatabase } from "./helpers.mjs";
 
 for (const [where, database] of [["Node 的資料庫", temporaryDatabase], ["shell/db.py", shellDatabase]]) {
   describe(where, () => {
@@ -145,14 +145,3 @@ test("按下細分時，別的分頁剛好加了別名：不細分，也不弄�
     { name: "CheckerError", code: "concept_changed" });
   assert.deepEqual((await other.listConcepts()).map(({ name, aliases }) => ({ name, aliases })), [{ name: "二分搜", aliases: ["binary search"] }]);
 });
-
-async function assertRefused(checker, work, code, ...said) {
-  const before = await checker.listConcepts();
-  await assert.rejects(work, error => {
-    assert.equal(error.name, "CheckerError", error.stack);
-    assert.equal(error.code, code);
-    for (const text of [...said, "請"]) assert.ok(error.message.includes(text), `「${error.message}」要說「${text}」`);
-    return true;
-  });
-  assert.deepEqual(await checker.listConcepts(), before, "清單要和原本一樣");
-}

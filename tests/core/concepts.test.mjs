@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { newChecker, temporaryDatabase } from "./helpers.mjs";
+import { assertRefused, newChecker, temporaryDatabase } from "./helpers.mjs";
 
 // 只留下畫面看得到的：名稱、教過沒有、別名
 const shown = async checker => (await checker.listConcepts()).map(({ name, taught, aliases }) => ({ name, taught, aliases }));
@@ -37,17 +37,6 @@ test("一個概念可以有幾個別名，也可以拿掉", async () => {
   assert.deepEqual((await named("二分搜")).aliases, ["二分搜尋"]);
   await checker.addConcepts(["binary search"], { taught: false });   // 名稱空出來了
 });
-
-async function assertRefused(checker, work, code, ...said) {
-  const before = await checker.listConcepts();
-  await assert.rejects(work, error => {
-    assert.equal(error.name, "CheckerError");
-    assert.equal(error.code, code);
-    for (const text of [...said, "請"]) assert.ok(error.message.includes(text), `「${error.message}」要說「${text}」`);
-    return true;
-  });
-  assert.deepEqual(await checker.listConcepts(), before, "清單要和原本一樣");
-}
 
 test("名稱重複時，說明已經屬於誰，而且什麼都不改", async () => {
   const checker = newChecker();
