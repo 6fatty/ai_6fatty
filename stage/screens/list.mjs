@@ -6,7 +6,7 @@ export function listScreen(root, checker) {
   root.innerHTML = `
     <div class="page">
       <h1>講義清單</h1>
-      <p class="lead">匯入講義，發下去以前先用新生的程度檢查。</p>
+      <p class="lead">匯入講義，發下去以前先用新生的程度檢查。<a href="#/concepts">管理已教概念</a></p>
       <div class="card import">
       <form class="hackmd">
         <label for="link">公開的 HackMD 連結</label>

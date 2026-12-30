@@ -1,0 +1,46 @@
+/* 已教概念的畫面。共用的樣子（.page、.card、.bar、button）在 index.html。 */
+
+.concepts-page .add{padding:20px;margin-bottom:24px}
+.concepts-page .add > label{display:block;margin-bottom:8px;font-weight:600}
+.concepts-page :is(textarea,input[type=text]){width:100%;min-width:0;min-height:44px;padding:8px 14px;font:inherit;color:var(--ink);
+  background:var(--page-bg);border:1px solid var(--page-line);border-radius:calc(10px * var(--corners))}
+.concepts-page textarea{display:block;resize:vertical}
+.concepts-page .hint{margin:8px 0 0;font-size:14px}
+.concepts-page .row{display:flex;align-items:center;gap:12px}
+.concepts-page .add .row{justify-content:space-between;margin-top:8px}
+.concepts-page .check{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;white-space:nowrap}
+.concepts-page .check input{width:20px;height:20px;margin:0;accent-color:var(--accent-fill)}
+.concepts-page button{flex:none;white-space:nowrap}
+.concepts-page button.quiet{padding:0 14px;font-weight:400;color:var(--ink);background:transparent;border:1px solid var(--page-line)}
+.concepts-page button.quiet:hover{border-color:var(--accent)}
+.concepts-page button.danger{background:var(--bad-fill)}
+.concepts-page button.danger:hover{filter:brightness(.9)}
+
+.concepts-page .count{margin:0 0 10px;color:var(--page-ink2)}
+.concepts{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.concept{padding:10px 18px}
+.concept .about{flex:1;min-width:0;overflow-wrap:anywhere}
+.concept .about span{display:block;font-size:14px;color:var(--page-ink2)}
+.concept .buttons{display:flex;gap:8px}
+.concept .panel{margin-top:10px;padding:14px 0 6px;border-top:1px solid var(--page-line)}
+.concept .field{margin-bottom:14px}
+.concept .field label{font-size:14px;font-weight:600}
+.concept .aliases{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.concept .aliases li{display:flex;align-items:center;gap:8px;max-width:100%;padding-left:14px;overflow-wrap:anywhere;
+  background:var(--accent-soft);border-radius:calc(10px * var(--corners))}
+.concept .question{margin:0;font-weight:600;overflow-wrap:anywhere}
+.concept .effects{margin:6px 0 14px;padding-left:22px;overflow-wrap:anywhere}
+.concepts .empty strong,.concepts .empty span{display:block}
+
+/* 訊息一直看得到，因為清單可能很長 */
+.concepts-page .status{position:sticky;bottom:12px;margin:16px 0 0;padding:10px 16px;background:var(--page-panel);
+  border:1px solid var(--accent);border-radius:calc(10px * var(--corners));box-shadow:0 4px 16px rgb(0 0 0/.25)}
+.concepts-page .status.error{border-color:var(--page-bad)}
+.concepts-page .status:empty{display:none}
+
+@media (max-width:560px){
+  .concept .row:first-child{flex-wrap:wrap;row-gap:4px}
+  .concept > .row > .about{flex-basis:100%}
+  .concept > .row > .check{flex:1}
+  .concepts-page .hint{line-height:1.6}
+}
