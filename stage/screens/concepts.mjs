@@ -1,5 +1,8 @@
-// 已教概念的畫面：新增、改名、別名、教過沒有和刪除。規則都在檢查核心（checker/）。
-// 一次只打開一個概念：mode 是 "edit"（改名和別名）或 "delete"（刪除前的確認）。
+// 已教概念的畫面：新增、改名、別名、教過沒有、合併、細分和刪除。規則都在檢查核心（checker/）。
+// 一次只打開一個概念：mode 是 "edit"（改名和別名）、"merge"（合併）、"split"（細分）或 "delete"（刪除前的確認）。
+
+import { mergePanel, splitPanel } from "./concept-changes.mjs";
+import { button, element } from "./elements.mjs";
 
 export function conceptsScreen(root, checker) {
   root.innerHTML = `
@@ -22,7 +25,7 @@ export function conceptsScreen(root, checker) {
     </div>`;
   const form = root.querySelector("form"), names = root.querySelector("textarea"), allTaught = form.querySelector("[type=checkbox]");
   const count = root.querySelector(".count"), list = root.querySelector(".concepts"), status = root.querySelector(".status");
-  let concepts = [], opened = null, mode = "edit", drawn = null, busy = false;
+  let concepts = [], opened = null, mode = "edit", draft = {}, drawn = null, busy = false;
 
   const say = (text, bad = false) => {
     status.textContent = text;
@@ -45,6 +48,8 @@ export function conceptsScreen(root, checker) {
       busy = false;
     }
   }
+
+  list.addEventListener("change", () => say(""));   // 講師正在改選擇，上一次的訊息不用再擋著
 
   form.addEventListener("submit", event => {
     event.preventDefault();
@@ -72,6 +77,7 @@ export function conceptsScreen(root, checker) {
   function open(conceptId, how = "edit") {
     opened = conceptId;
     mode = how;
+    draft = {};   // 合併或細分選到一半的東西
     say("");
     draw();
   }
@@ -113,7 +119,7 @@ export function conceptsScreen(root, checker) {
     const about = element("div", "about", element("strong", "", name));
     if (aliases.length) about.append(element("span", "", `別名：${aliases.join("、")}`));
     li.append(element("div", "row", about, element("label", "check taught", box, "教過"), element("div", "buttons", edit, remove)));
-    if (opened === conceptId) li.append(mode === "edit" ? editPanel(concept, id) : deletePanel(concept, id));
+    if (opened === conceptId) li.append(PANELS[mode](concept, id));
     return li;
   }
 
@@ -135,8 +141,49 @@ export function conceptsScreen(root, checker) {
       return "已新增別名。";
     }, () => forget(`${id}-alias`)));
     add.append(element("p", "hint", "別名是同一個概念的另一個說法，例如「二分搜」和「binary search」。檢查時算同一個概念。"));
-    return element("div", "panel", rename, ...(aliases.length ? [chips] : []), add);
+    const start = (text, how, first) => {
+      const made = button(text, `${id}-${how}`, () => {
+        open(conceptId, how);
+        list.querySelector(first)?.focus();
+      });
+      made.setAttribute("aria-label", `${text}「${name}」`);
+      return made;
+    };
+    const others = element("div", "buttons", ...(concepts.length > 1 ? [start("合併", "merge", ".panel select")] : []),
+      start("細分", "split", ".panel input"));
+    return element("div", "panel", rename, ...(aliases.length ? [chips] : []), add, others,
+      element("p", "hint", "合併：和另一個一樣的概念變成一個。細分：換成幾個更小的概念。"));
   }
+
+  // 合併和細分共用的：選到一半的東西、重做面板，和取消後回到編輯
+  const choosing = (concept, id) => ({
+    concept, concepts, draft, id,
+    redraw() {
+      drawn = null;
+      draw();
+    },
+    cancel() {
+      const from = mode;
+      open(concept.conceptId);
+      find(list, `${id}-${from}`)?.focus();
+    },
+  });
+
+  const merging = (concept, id) => mergePanel({
+    ...choosing(concept, id),
+    save: (keep, gone, taught) => change(async () => {
+      await checker.mergeConcepts(keep.conceptId, gone.conceptId, { taught });
+      return `已把「${gone.name}」合併到「${keep.name}」。`;
+    }, () => { opened = null; }),
+  });
+
+  const splitting = (concept, id) => splitPanel({
+    ...choosing(concept, id),
+    save: choices => change(async () => {
+      const added = await checker.splitConcept(concept.conceptId, choices);
+      return `已把「${concept.name}」細分成${added.map(one => `「${one.name}」`).join("、")}。`;
+    }, () => { opened = null; }),
+  });
 
   function deletePanel({ conceptId, name, taught, aliases }, id) {
     const effects = [
@@ -161,6 +208,7 @@ export function conceptsScreen(root, checker) {
     return panel;
   }
 
+  const PANELS = { edit: editPanel, merge: merging, split: splitting, delete: deletePanel };
   show();
   return { refresh: show };
 }
@@ -192,14 +240,6 @@ function field(label, key, value, action, save) {
   return form;
 }
 
-function button(text, key, press) {
-  const made = element("button", "quiet", text);
-  made.type = "button";
-  made.dataset.key = key;
-  made.addEventListener("click", press);
-  return made;
-}
-
 const find = (list, key) => [...list.querySelectorAll("[data-key]")].find(made => made.dataset.key === key);
 
 // 重畫以後，打到一半的字和游標的位置還在。
@@ -217,11 +257,4 @@ function keepTyping(list, redraw) {
   if (!focused) return;
   focused.focus({ preventScroll: true });
   if (focused.type === "text") focused.setSelectionRange(from, to);
-}
-
-function element(tag, className = "", ...children) {
-  const made = document.createElement(tag);
-  if (className) made.className = className;
-  made.append(...children);
-  return made;
 }

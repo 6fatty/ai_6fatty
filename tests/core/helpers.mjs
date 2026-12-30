@@ -1,25 +1,58 @@
 // 檢查核心的測試共用的東西：套用真的 Migration 的暫時資料庫、假的 agent，和假的 HackMD。
 // 只用 Node 內建的工具。資料庫在記憶體裡，不會碰到 stage/db/app.db。
 
-import { readdirSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { createChecker } from "../../stage/checker/core.mjs";
 
 const MIGRATIONS = new URL("../../stage/db/migrations/", import.meta.url);
 
 // 和網頁的 db.sql 一樣：讀取或有 RETURNING 時回傳 rows，其他的回傳 {changes, lastId}。
-export function temporaryDatabase() {
+// broken 是一段多加的 SQL，用來讓一句 SQL 做到一半失敗。
+export function temporaryDatabase(_test, { broken = "" } = {}) {
   const database = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
   const number = name => Number(name.match(/^\d+/)[0]);
   const files = readdirSync(MIGRATIONS).filter(name => /^\d+.*\.sql$/.test(name));
   for (const name of files.sort((a, b) => number(a) - number(b))) {
     database.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
   }
+  database.exec(broken);
   return async (sql, params = []) => {
     const statement = database.prepare(sql);
     if (statement.columns().length) return statement.all(...params).map(row => ({ ...row }));
     const { changes, lastInsertRowid } = statement.run(...params);
     return { changes, lastId: lastInsertRowid };
+  };
+}
+
+// 真的 shell/db.py，用暫時的 stage 資料夾。給要確認後端規則的測試用。
+// 沒有 uv 時測試會失敗，不會跳過，因為跳過看起來像通過。
+export function shellDatabase(test, { broken = "" } = {}) {
+  const stage = mkdtempSync(join(tmpdir(), "checker-test-"));
+  mkdirSync(join(stage, "db"));
+  cpSync(fileURLToPath(MIGRATIONS), join(stage, "db", "migrations"), { recursive: true });
+  if (broken) writeFileSync(join(stage, "db", "migrations", "999_broken.sql"), broken);
+  const shell = spawn("uv", ["run", "--no-project", "python", fileURLToPath(new URL("shell_sql.py", import.meta.url)), stage],
+    { stdio: ["pipe", "pipe", "inherit"] });
+  const ended = new Promise(done => shell.once("close", done).once("error", done));
+  const answers = createInterface({ input: shell.stdout })[Symbol.asyncIterator]();
+  test.after(async () => {
+    shell.stdin.end();
+    await ended;
+    rmSync(stage, { recursive: true, force: true });
+  });
+  return async (sql, params = []) => {
+    shell.stdin.write(`${JSON.stringify({ sql, params })}\n`);
+    const { value, done } = await answers.next();
+    if (done) throw new Error("不能執行 shell/db.py。要有 uv 才能跑這個測試。");
+    const result = JSON.parse(value);
+    if ("error" in result) throw new Error(result.error);
+    return "rows" in result ? result.rows : { changes: result.changes, lastId: result.lastId };
   };
 }
 

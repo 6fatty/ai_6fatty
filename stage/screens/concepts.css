@@ -2,7 +2,7 @@
 
 .concepts-page .add{padding:20px;margin-bottom:24px}
 .concepts-page .add > label{display:block;margin-bottom:8px;font-weight:600}
-.concepts-page :is(textarea,input[type=text]){width:100%;min-width:0;min-height:44px;padding:8px 14px;font:inherit;color:var(--ink);
+.concepts-page :is(textarea,select,input[type=text]){width:100%;min-width:0;min-height:44px;padding:8px 14px;font:inherit;color:var(--ink);
   background:var(--page-bg);border:1px solid var(--page-line);border-radius:calc(10px * var(--corners))}
 .concepts-page textarea{display:block;resize:vertical}
 .concepts-page .hint{margin:8px 0 0;font-size:14px}
@@ -30,6 +30,14 @@
   background:var(--accent-soft);border-radius:calc(10px * var(--corners))}
 .concept .question{margin:0;font-weight:600;overflow-wrap:anywhere}
 .concept .effects{margin:6px 0 14px;padding-left:22px;overflow-wrap:anywhere}
+.concept .choices{min-width:0;margin:0 0 14px;padding:0;border:0;display:flex;flex-wrap:wrap;column-gap:20px}
+.concept .choices legend{padding:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.concept .choices .check{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.concept .choices input{flex:none}
+.concept .part{margin:14px 0;padding-left:14px;border-left:3px solid var(--page-line)}
+.concept .part > label{font-size:14px;font-weight:600}
+.concept .part .choices{margin:8px 0 0}
+.concept .more{margin-bottom:14px}
 .concepts .empty strong,.concepts .empty span{display:block}
 
 /* 訊息一直看得到，因為清單可能很長 */
