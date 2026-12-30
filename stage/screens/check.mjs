@@ -24,13 +24,14 @@ export function checkCard(button, { run, after }) {
     steps.hidden = !list.length;
   }
 
-  async function start() {
+  // 不給 versionId 時，檢查畫面上的版本
+  async function start(versionId) {
     if (started) return;
     started = true;
     draw("running", "正在開始檢查…");
     let problem = null;
     try {
-      await run();
+      await run(versionId);
     } catch (caught) {   // 這一步沒有存下來的失敗，例如資料庫鎖住了
       problem = caught;
     }
@@ -38,7 +39,7 @@ export function checkCard(button, { run, after }) {
     await after();
     if (problem) draw("failed", problem.message);
   }
-  button.addEventListener("click", start);
+  button.addEventListener("click", () => start());
 
   return {
     element: card,
@@ -55,7 +56,7 @@ export function checkCard(button, { run, after }) {
   };
 }
 
-function words({ status, steps, step, error, questions, suggestions }) {
+function words({ status, steps, step, error, questions, suggestions, leftOut }) {
   if (status === "running") {
     const at = steps.indexOf(step) + 1;
     return `正在檢查，第 ${at} 步，共 ${steps.length} 步：${step.name}。可能要等幾分鐘，請不要關掉或重新整理這一頁。`;
@@ -71,6 +72,7 @@ function words({ status, steps, step, error, questions, suggestions }) {
     return `上次檢查停在「${step.name}」，可能是網頁關掉了。按上方的「繼續檢查」，會從這一步接著做。`
       + "如果另一個分頁正在檢查，請等它做完。";
   }
-  if (!suggestions.length) return "檢查完成，沒有找到「沒教過」的地方。";
-  return `檢查完成，有 ${suggestions.length} 個「沒教過」的地方。點標色的句子，就會在下面看到理由和建議。`;
+  const others = leftOut.length ? `另外有 ${leftOut.length} 條以前忽略過，那一行的原文也沒變，所以沒有再列出。` : "";
+  if (!suggestions.length) return others ? `檢查完成，沒有新的建議。${others}` : "檢查完成，沒有找到「沒教過」的地方。";
+  return `檢查完成，有 ${suggestions.length} 個「沒教過」的地方。點標色的句子，就會在下面看到理由和建議。${others}`;
 }

@@ -4,7 +4,7 @@ import { clean, sameName } from "./concepts.mjs";
 
 // found 是拆解員找到的概念（analyst.mjs），known 是 listConcepts 的結果，lines[0] 是第 1 行。
 // different 是講師說過不一樣的 [{name, conceptId}]（questions.mjs 的 listDifferent）。
-// 回傳要存的建議，欄位的名稱和資料表 suggestions 一樣。
+// 回傳要存的建議，欄位的名稱和資料表 suggestions 一樣。names 不存，是給 ignored.mjs 比對用的全部說法。
 export function findUntaught({ found, known, different, lines }) {
   return groupUses(found, known, different).filter(({ uses, first, explainedLine }) =>
     !uses.some(one => one.concept?.taught) && (explainedLine === null || explainedLine > first.firstUseLine),
@@ -15,6 +15,7 @@ export function findUntaught({ found, known, different, lines }) {
       quote: quoteIn(lines[first.firstUseLine - 1], first.quote),
       concept: concept?.name ?? clean(first.name),
       concept_id: concept?.conceptId ?? null,
+      names: uses.flatMap(one => one.names),
       explained_line: explainedLine,
       importance: uses.some(one => one.importance === "main") ? "main" : "side",
     };

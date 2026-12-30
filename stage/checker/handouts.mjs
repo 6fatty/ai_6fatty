@@ -20,8 +20,23 @@ export function handouts({ sql, fetch }) {
     const { pages, fileId } = await readPdf(file, fetch);
     return importHandout({
       sourceKind: "pdf", source: file.name, title: file.name.replace(/\.pdf$/i, "").trim() || "沒有標題的講義",
-      content: pages.join("\n\n"), fileId,   // 兩頁中間空一行
+      content: textOf(pages), fileId,
     });
+  }
+
+  // 從同一個來源再匯入一份講義，它不會開始檢查。HackMD 用原本的連結。PDF 要講師再選一次檔案（file），檔名不同也當成這一份講義。
+  // 回傳的和 importHackmd 一樣，再加一種 status："same_text"，PDF 的檔案不同，但是文字和上次一樣。
+  // 這時候還沒有存，因為新的版本會從還沒檢查開始。講師說還是要時，再用 evenSameText 呼叫一次。
+  async function reimport(handoutId, { file = null, evenSameText = false } = {}) {
+    const [last] = await sql("SELECT * FROM handout_versions WHERE handout_id = ? ORDER BY id DESC LIMIT 1", [handoutId]);
+    if (!last) throw notFound();
+    if (last.source_kind === "hackmd") return importHackmd(last.source);
+    if (!file) throw new CheckerError("no_file", "還沒有選檔案。請先選改好的 PDF，再試一次。");
+    const { pages, fileId } = await readPdf(file, fetch), content = textOf(pages);
+    if (content === last.content && fileId !== last.file_id && !evenSameText) {
+      return { status: "same_text", handoutId, versionId: last.id };
+    }
+    return importHandout({ sourceKind: "pdf", source: last.source, title: last.title, content, fileId });
   }
 
   // 存一個版本。同一種來源、同一個 source，就是同一份講義。
@@ -60,7 +75,7 @@ export function handouts({ sql, fetch }) {
       "SELECT id, imported_at FROM handout_versions WHERE handout_id = ? ORDER BY id DESC", [handoutId]);
     const [row] = await sql(
       "SELECT * FROM handout_versions WHERE handout_id = ? AND id = ?", [handoutId, versionId ?? versions[0]?.id ?? null]);
-    if (!row) throw new CheckerError("no_handout", "找不到這份講義。請回到講義清單，再選一次。");
+    if (!row) throw notFound();
     return {
       ...handout(row),
       lines: row.content.split("\n"),
@@ -68,8 +83,12 @@ export function handouts({ sql, fetch }) {
     };
   }
 
-  return { importHackmd, importPdf, importHandout, listHandouts, getHandout };
+  return { importHackmd, importPdf, reimport, importHandout, listHandouts, getHandout };
 }
+
+const textOf = pages => pages.join("\n\n");   // 兩頁中間空一行
+
+const notFound = () => new CheckerError("no_handout", "找不到這份講義。請回到講義清單，再選一次。");
 
 function handout(row) {
   return {
@@ -78,6 +97,7 @@ function handout(row) {
     title: row.title,
     sourceKind: row.source_kind,
     sourceUrl: row.source_kind === "hackmd" ? row.source : row.file_id ? originalPdf(row.id) : null,   // null：PDF 的檔案刪掉了
+    fileName: row.source_kind === "pdf" ? row.source : null,
     importedAt: row.imported_at,
   };
 }

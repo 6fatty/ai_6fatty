@@ -83,8 +83,9 @@ export function listScreen(root, checker) {
 // check 是 listCheckStates 的一個。剛好有新的版本、還沒讀到時，當成還沒檢查
 function checkWords(check) {
   if (check?.status === "done") {
-    if (!check.suggestions) return "檢查完成，沒有建議";
-    return check.undecided ? `檢查完成，還有 ${check.undecided} 條建議沒處理` : "檢查完成，建議都處理好了";
+    const others = check.leftOut ? `，另外 ${check.leftOut} 條以前忽略過` : "";
+    if (!check.suggestions) return others ? `檢查完成，沒有新的建議${others}` : "檢查完成，沒有建議";
+    return (check.undecided ? `檢查完成，還有 ${check.undecided} 條建議沒處理` : "檢查完成，建議都處理好了") + others;
   }
   return { running: "檢查中", asking: "檢查停下來，等你回答問題", failed: "檢查失敗", interrupted: "檢查停在一半", ready: "拆解過了，還沒檢查完" }[check?.status] ?? "還沒檢查";
 }

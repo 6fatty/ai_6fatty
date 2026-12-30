@@ -3,8 +3,10 @@
 import { checkCard } from "./check.mjs";
 import { decisionBar } from "./decision-bar.mjs";
 import { element } from "./elements.mjs";
+import { leftOutPanel } from "./left-out.mjs";
 import { renderHandout, renderText } from "./markdown.mjs";
 import { questionsPanel } from "./questions.mjs";
+import { reimportPanel } from "./reimport.mjs";
 import { markSuggestions } from "./suggestions.mjs";
 
 export function handoutScreen(root, checker, handoutId) {
@@ -20,8 +22,16 @@ export function handoutScreen(root, checker, handoutId) {
     <div class="page reading"></div>`;
   const name = root.querySelector(".name"), original = root.querySelector(".original"), page = root.querySelector(".reading");
   const start = root.querySelector(".start");
-  const card = checkCard(start, { run: () => checker.runCheck(shown.versionId), after: show });
+  const card = checkCard(start, { run: (versionId = shown.versionId) => checker.runCheck(versionId), after: show });
   const questions = questionsPanel({ answer: checker.answerQuestion, after: answered });
+  const again = reimportPanel({ reimport: options => checker.reimport(handoutId, options), check: async versionId => {
+    await show();
+    await checkVersion(versionId);
+  } });
+  const leftOut = leftOutPanel({ reopen: checker.reopenSuggestion, after: async suggestionId => {
+    await show();
+    marks.go(suggestionId);
+  } });
   const decide = decisionBar(handoutId, suggestionId => marks.go(suggestionId));
   root.querySelector(".top").append(decide.element);
   let marks = null;    // 講義上的標色和建議
@@ -44,7 +54,8 @@ export function handoutScreen(root, checker, handoutId) {
         name.textContent = handout.title;
         original.hidden = !handout.sourceUrl;
         if (handout.sourceUrl) original.href = handout.sourceUrl;
-        page.replaceChildren(card.element, questions.element, afterClass(handoutId), ...(handout.sourceKind === "pdf" ? [pdfNote()] : []), article);
+        page.replaceChildren(card.element, leftOut.element, questions.element, again.element, afterClass(handoutId),
+          ...(handout.sourceKind === "pdf" ? [pdfNote()] : []), article);
         drawn = now;
       }
       marks.show(suggestions);
@@ -52,6 +63,8 @@ export function handoutScreen(root, checker, handoutId) {
       shown = handout;
       card.show(checked);
       questions.show(checked);
+      leftOut.show(checked, handout.lines);
+      again.show(handout, checked);
     } catch (problem) {
       if (mine !== latest) return;
       const error = element("p", "error", problem.message);
@@ -68,8 +81,13 @@ export function handoutScreen(root, checker, handoutId) {
     await show();
     const checked = await checker.getCheck(shown.versionId);
     if (!["interrupted", "failed"].includes(checked.status)) return;
-    await card.start();
-    if (document.activeElement === document.body) start.focus({ preventScroll: true });   // 問題不見了，游標不要跑回最上面
+    await checkVersion();
+  }
+
+  // 不給 versionId 時，檢查畫面上的版本
+  async function checkVersion(versionId) {
+    await card.start(versionId);
+    if (document.activeElement === document.body) start.focus({ preventScroll: true });   // 按過的按鈕不見了，游標不要跑回最上面
   }
 
   show();

@@ -103,7 +103,8 @@ test("做決定不會改變講義；講義有新的版本或再檢查一次以�
   const decided = await checker.getCheck(versionId);
   const next = await checker.importHandout(
     { sourceKind: "hackmd", source: "https://hackmd.io/test", title: "測試", content: `${LINES.join("\n")}\n新的一行` });
-  assert.deepEqual((await checker.runCheck(next.versionId)).suggestions.map(one => one.decision), [null, null, null]);
+  const after = await checker.runCheck(next.versionId);
+  assert.deepEqual([after.suggestions.map(one => one.decision), after.leftOut.length], [[null, null], 1]);   // 忽略過的不再列出
   assert.deepEqual(await newChecker({ sql }).getCheck(versionId), decided);
 });
 

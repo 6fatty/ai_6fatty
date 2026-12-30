@@ -24,7 +24,7 @@ export function decisions({ sql, getCheck }) {
   // 一條建議只有一個決定，所以再決定一次就是改變決定。
   async function decide(suggestionId, { choice, text = null, reason = null }) {
     const [decided] = await sql(
-      `INSERT INTO decisions (suggestion_id, choice, text, reason) SELECT id, ?, ?, ? FROM suggestions WHERE id = ?
+      `INSERT INTO decisions (suggestion_id, choice, text, reason) SELECT id, ?, ?, ? FROM suggestions WHERE id = ? AND NOT left_out
        ON CONFLICT (suggestion_id) DO UPDATE SET choice = excluded.choice, text = excluded.text, reason = excluded.reason,
          decided_at = excluded.decided_at
        RETURNING suggestion_id`, [choice, text, reason, suggestionId]);

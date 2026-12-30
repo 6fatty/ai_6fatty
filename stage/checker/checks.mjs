@@ -1,10 +1,11 @@
 // 檢查：照順序做每一步，存下每一步的結果。一次檢查屬於講義的一個版本。
 //
-// 要加一步時，在 STEPS 加一項。run 拿到 { lines, results, ask, listConcepts, listDifferent }，results 是前面每一步的結果（key → 結果），
-// 回傳這一步的結果，會存成 JSON。最後一步一定是 suggest：資料庫看到它做完，就把建議存好，檢查也算完成（Migration 006）。
+// 要加一步時，在 STEPS 加一項。run 拿到 { lines, results, ask, listConcepts, listDifferent, noteIgnored }，results 是前面每一步的結果（key → 結果），
+// noteIgnored 標出講師忽略過的建議（ignored.mjs）。run 回傳這一步的結果，會存成 JSON。最後一步一定是 suggest：資料庫看到它做完，就把建議存好，檢查也算完成（Migration 006）。
 
 import { askConcepts } from "./analyst.mjs";
 import { CheckerError } from "./error.mjs";
+import { ignored } from "./ignored.mjs";
 import { questions } from "./questions.mjs";
 import { findUntaught } from "./untaught.mjs";
 
@@ -15,13 +16,16 @@ const STEPS = [
   },
   {
     key: "suggest", name: "比對已教概念",
-    run: async ({ lines, results, listConcepts, listDifferent }) =>
-      ({ suggestions: findUntaught({ found: results.concepts.concepts, known: await listConcepts(), different: await listDifferent(), lines }) }),
+    run: async ({ lines, results, listConcepts, listDifferent, noteIgnored }) => {
+      const untaught = findUntaught({ found: results.concepts.concepts, known: await listConcepts(), different: await listDifferent(), lines });
+      return { suggestions: await noteIgnored(untaught) };
+    },
   },
 ];
 
 export function checks({ sql, ask, listConcepts, addAlias }) {
   const { noteQuestions, openQuestions, answerQuestion, listDifferent } = questions({ sql, listConcepts, addAlias });
+  const { noteIgnored, reopenSuggestion } = ignored({ sql, listConcepts });
   let running = null;   // 這一頁正在檢查的版本。agent 一次只能回答一個問題，所以一次只檢查一個
 
   // 檢查講義的一個版本，做完或失敗時回傳 getCheck 的結果。只有講師按了按鈕才可以呼叫，因為它會問 agent。
@@ -64,8 +68,9 @@ export function checks({ sql, ask, listConcepts, addAlias }) {
       WHERE NOT EXISTS (SELECT 1 FROM checks WHERE version_id = ?1 AND finished_at IS NULL)`, [versionId]);
     const [{ id }] = await sql("SELECT MAX(id) AS id FROM checks WHERE version_id = ?", [versionId]);
     const lines = version.content.split("\n"), results = {};
+    const given = { lines, results, ask, listConcepts, listDifferent, noteIgnored: suggestions => noteIgnored(versionId, suggestions) };
     for (const step of steps) {
-      results[step.key] = await runStep(id, step, { lines, results, ask, listConcepts, listDifferent });
+      results[step.key] = await runStep(id, step, given);
       if (!results[step.key]) return;
       if (step.key === "concepts") {
         const { concepts } = results.concepts;
@@ -107,12 +112,16 @@ export function checks({ sql, ask, listConcepts, addAlias }) {
   //   questions    要問講師的名稱（questions.mjs 的 openQuestions），status 不是 "asking" 時是空的
   //   suggestions  建議，照行號排。decision 是講師的決定 { choice, text, reason }（decisions.mjs），還沒決定時是 null
   //   undecided    還有幾條建議沒決定
+  //   leftOut      沒有列在 suggestions 的建議，因為講師忽略過，那一行的原文也沒變（ignored.mjs）。樣子一樣，
+  //                多了 ignoredReason：以前寫的原因，沒有時是 null。reopenSuggestion 把它再列出來
   async function getCheck(versionId) {
     const [check] = await sql("SELECT * FROM checks WHERE version_id = ? ORDER BY id DESC LIMIT 1", [versionId]);
     if (!check) return null;
     const rows = await sql("SELECT step, status, error, CASE WHEN step = 'concepts' THEN result END AS result FROM check_steps WHERE check_id = ?", [check.id]);
-    const suggestions = await sql(`SELECT s.*, d.choice, d.text, d.reason FROM suggestions s LEFT JOIN decisions d ON d.suggestion_id = s.id
+    const all = await sql(`SELECT s.*, d.choice, d.text, d.reason, before.reason AS ignored_reason
+      FROM suggestions s LEFT JOIN decisions d ON d.suggestion_id = s.id LEFT JOIN decisions before ON before.suggestion_id = s.ignored_by
       WHERE s.check_id = ? ORDER BY s.line, s.id`, [check.id]);
+    const suggestions = all.filter(row => !row.left_out), leftOut = all.filter(row => row.left_out);
     const steps = STEPS.map(({ key, name }) => {
       const row = rows.find(one => one.step === key);
       return { key, name, status: row?.status ?? "waiting", error: row?.error ?? null };
@@ -124,6 +133,7 @@ export function checks({ sql, ask, listConcepts, addAlias }) {
       checkId: check.id, versionId, status, finishedAt: check.finished_at, steps, step, error: open.length ? null : step?.error ?? null,
       questions: open,
       suggestions: suggestions.map(suggestion), undecided: suggestions.filter(one => !one.choice).length,
+      leftOut: leftOut.map(row => ({ ...suggestion(row), ignoredReason: row.ignored_reason })),
     };
   }
 
@@ -135,13 +145,15 @@ export function checks({ sql, ask, listConcepts, addAlias }) {
   }
 
   // 每一份講義最新的版本檢查到哪裡，給講義清單用，最近匯入的在前面。它不會問 agent。
-  // 每一個是 { handoutId, versionId, status, suggestions, undecided }：status 和 getCheck 的一樣，還沒檢查過時是 "none"，
-  // 前面的步驟做好了、下一步還沒開始時是 "ready"，例如只拆解過（breakDown）。suggestions 是有幾條建議，undecided 是其中幾條還沒決定。
+  // 每一個是 { handoutId, versionId, status, suggestions, undecided, leftOut }：status 和 getCheck 的一樣，還沒檢查過時是 "none"，
+  // 前面的步驟做好了、下一步還沒開始時是 "ready"，例如只拆解過（breakDown）。suggestions 是有幾條建議，undecided 是其中幾條還沒決定，
+  // leftOut 是另外有幾條忽略過、沒有列出來。
   async function listCheckStates() {
     const rows = await sql(
       `SELECT v.handout_id, v.id AS version_id, c.id AS check_id, c.finished_at,
-              (SELECT COUNT(*) FROM suggestions WHERE check_id = c.id) AS suggestions,
-              (SELECT COUNT(*) FROM suggestions s WHERE check_id = c.id
+              (SELECT COUNT(*) FROM suggestions WHERE check_id = c.id AND NOT left_out) AS suggestions,
+              (SELECT COUNT(*) FROM suggestions WHERE check_id = c.id AND left_out) AS left_out,
+              (SELECT COUNT(*) FROM suggestions s WHERE check_id = c.id AND NOT left_out
                  AND NOT EXISTS (SELECT 1 FROM decisions WHERE suggestion_id = s.id)) AS undecided
        FROM handout_versions v LEFT JOIN checks c ON c.id = (SELECT MAX(id) FROM checks WHERE version_id = v.id)
        WHERE v.id IN (SELECT MAX(id) FROM handout_versions GROUP BY handout_id) ORDER BY v.id DESC`);
@@ -152,11 +164,11 @@ export function checks({ sql, ask, listConcepts, addAlias }) {
     return Promise.all(rows.map(async row => ({
       handoutId: row.handout_id, versionId: row.version_id,
       status: row.check_id === null ? "none" : row.finished_at ? "done" : await unfinished(row.version_id),
-      suggestions: row.suggestions, undecided: row.undecided,
+      suggestions: row.suggestions, undecided: row.undecided, leftOut: row.left_out,
     })));
   }
 
-  return { runCheck, breakDown, breakdown, getCheck, listCheckStates, answerQuestion, listDifferent };
+  return { runCheck, breakDown, breakdown, getCheck, reopenSuggestion, listCheckStates, answerQuestion, listDifferent };
 }
 
 function suggestion(row) {

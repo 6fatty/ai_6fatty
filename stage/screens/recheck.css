@@ -1,0 +1,24 @@
+/* 重新匯入，和忽略過所以沒有列出的建議。共用的樣子（.page、.card、button）在 index.html。 */
+
+.reimport,.left-out{margin:0 0 28px;padding:14px 18px;overflow-wrap:anywhere}
+.reimport h2{margin:0 0 4px;font-size:16px}
+.reimport p{margin:0}
+.reimport .hint{font-size:14px}
+.reimport label{display:block;margin-top:10px;font-weight:600}
+.reimport .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.reimport input{flex:1 1 220px;min-width:0;min-height:44px;padding:8px 10px;font:inherit;color:var(--ink);background:var(--page-bg);
+  border:1px solid var(--page-line);border-radius:calc(10px * var(--corners))}
+.reimport [hidden]{display:none}
+.reimport :is(.says,.error):not(:empty){margin-top:10px}
+:is(.reimport,.left-out) .quiet{flex:none;font-weight:400;color:var(--ink);background:transparent;border:1px solid var(--page-line)}
+:is(.reimport,.left-out) .quiet:hover{border-color:var(--accent)}
+
+.left-out summary{display:list-item;min-height:44px;line-height:44px;cursor:pointer}
+.left-out[hidden]{display:none}
+.left-out{padding:0 18px}
+.left-out ul{list-style:none;margin:0;padding:0}
+.left-out li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:12px 0;border-top:1px solid var(--page-line)}
+.left-out .what{flex:1 1 240px;min-width:0}
+.left-out p{margin:0}
+.left-out .why{font-size:14px;color:var(--page-ink2)}
+.left-out .error:not(:empty){padding-bottom:12px}
