@@ -181,3 +181,17 @@ for (const [where, database] of [["Node 的資料庫", temporaryDatabase], ["she
     assert.deepEqual(await checker.listConcepts(), before);
   });
 }
+
+test("講師回答是不是同一個概念以後，照回答列出，不再說不確定", async () => {
+  for (const same of [true, false]) {
+    const { checker, versionId, ask } = await start({ answers: [{ concepts: [found("累加表", 2, 2, { maybe_same_as: "前綴和" })] }] });
+    const [{ conceptId }] = await checker.addConcepts(["前綴和"], { taught: true });
+    const check = await checker.breakDown(versionId);
+    assert.deepEqual(check.questions.map(one => [one.name, one.concept]), [["累加表", "前綴和"]]);
+    await checker.answerQuestion({ name: "累加表", conceptId, same });
+    const listed = await checker.listExplained(versionId);
+    assert.deepEqual(listed.map(one => [one.name, one.taught, one.maybeSameAs]), [same ? ["前綴和", true, null] : ["累加表", false, null]]);
+    assert.equal((await checker.runCheck(versionId)).status, "done");
+    assert.equal(ask.asked.length, 1);
+  }
+});

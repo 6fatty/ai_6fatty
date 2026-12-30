@@ -82,16 +82,6 @@ test("拆解員用兩個名稱列出同一個概念時，合起來看：在別�
   assert.deepEqual([twice[0].line, twice[0].explainedLine, twice[0].importance], [3, 5, "main"]);
 });
 
-test("拆解員不確定是不是同一個概念時，不合併：當成不同的概念，並留下它的說法", async () => {
-  const { checker, versionId, sql } = await start({
-    taught: ["前綴和"], answers: [{ concepts: [found("累加表", 3, null, { maybe_same_as: "前綴和", aliases: ["前綴和"] })] }],
-  });
-  assert.deepEqual(names((await checker.runCheck(versionId)).suggestions), ["累加表"]);
-  assert.deepEqual((await checker.listConcepts()).map(({ name, aliases }) => [name, aliases]), [["前綴和", []]]);
-  const [{ result }] = await sql("SELECT result FROM check_steps WHERE step = 'concepts'");
-  assert.equal(JSON.parse(result).concepts[0].maybeSameAs, "前綴和");
-});
-
 test("引用的原文和那一行對不上時，標整行", async () => {
   const list = await suggestions({
     answers: [{ concepts: [found("前綴和", 3, null, { quote: "利用前綴和" }), found("陣列", 4, null, { quote: "" }), found("迴圈", 5, null, { quote: " 迴圈 " })] }],

@@ -1,0 +1,18 @@
+/* 檢查停下來時的問題。共用的樣子（.page、.card、button）在 index.html。 */
+
+.questions{margin:0 0 28px;padding:18px;overflow-wrap:anywhere}
+.questions[hidden]{display:none}
+.questions h2{margin:0 0 6px;font-size:19px}
+.questions .hint{margin:0;font-size:14px}
+.questions .error{margin:12px 0 0}
+.questions .error:empty{display:none}
+.questions .one{margin-top:16px;padding-top:16px;border-top:1px solid var(--page-line)}
+.questions .one p{margin:0}
+.questions .ask{font-weight:600}
+.questions .known{font-size:14px;color:var(--page-ink2)}
+.questions .sentences{list-style:none;margin:8px 0 12px;padding:0;display:grid;gap:4px}
+.questions .where{margin-right:10px;font-size:14px;color:var(--page-ink2);white-space:nowrap}
+.questions mark{color:inherit;background:var(--warn-soft);box-shadow:inset 0 -2px var(--warn)}
+.questions .buttons{display:flex;flex-wrap:wrap;gap:8px}
+.questions button{font-weight:400;color:var(--ink);background:transparent;border:1px solid var(--page-line)}
+.questions button:hover{background:transparent;border-color:var(--accent)}

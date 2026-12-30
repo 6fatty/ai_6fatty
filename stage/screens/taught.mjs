@@ -2,6 +2,7 @@
 // 還沒拆解過的講義，講師按了按鈕才拆解，因為那會問 agent。
 
 import { element } from "./elements.mjs";
+import { questionsPanel } from "./questions.mjs";
 
 export function taughtScreen(root, checker, handoutId) {
   root.innerHTML = `
@@ -9,12 +10,15 @@ export function taughtScreen(root, checker, handoutId) {
     <div class="page concepts-page taught-page">
       <h1 tabindex="-1">更新已教概念</h1>
       <p class="lead"></p>
+      <div class="asked"></div>
       <div class="found"></div>
       <p class="status" role="status" tabindex="-1"></p>
     </div>`;
   root.querySelector(".back").href = `#/handout/${handoutId}`;
   const title = root.querySelector("h1"), lead = root.querySelector(".lead"), page = root.querySelector(".found"), status = root.querySelector(".status");
   const off = new Set();   // 講師拿掉的概念。預設全部勾選，所以只記拿掉的
+  const questions = questionsPanel({ answer: checker.answerQuestion, after: show });   // 拆解員不確定是不是同一個概念的
+  root.querySelector(".asked").append(questions.element);
   let handout = null, drawn = null, busy = false, latest = 0;
 
   const say = (text, bad = false) => {
@@ -27,10 +31,11 @@ export function taughtScreen(root, checker, handoutId) {
     try {
       const read = await checker.getHandout(handoutId);
       const explained = await checker.listExplained(read.versionId);
-      const check = explained ? null : await checker.getCheck(read.versionId);
+      const check = await checker.getCheck(read.versionId);
       if (mine !== latest) return;
       handout = read;
-      const now = JSON.stringify([handout.versionId, explained, check?.status, check?.error, busy]);
+      questions.show(explained && check);
+      const now = JSON.stringify([handout.versionId, explained, explained ? null : [check?.status, check?.error], busy]);
       if (now === drawn) return;   // 沒有改變時不重畫，游標才留在原來的地方
       drawn = now;
       lead.textContent = `「${handout.title}」`;
@@ -130,7 +135,7 @@ export function taughtScreen(root, checker, handoutId) {
     const made = element("span", "about", element("strong", "", name),
       element("span", "", `第 ${explainedLine} 行：${short(handout.lines[explainedLine - 1])}`));
     if (maybeSameAs && !taught) {
-      made.append(element("span", "maybe", `它可能和「${maybeSameAs}」是同一個概念。確認後會先分開記，是同一個時，可以到「已教概念」合併。`));
+      made.append(element("span", "maybe", `還不確定它和「${maybeSameAs}」是不是同一個概念。現在確認的話，會分開記。`));
     }
     return made;
   }

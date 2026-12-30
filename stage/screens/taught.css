@@ -4,8 +4,8 @@
 .taught-page h2{margin:0;font-size:20px}
 .taught-page .hint{margin:4px 0 12px}
 .taught-page .before{margin-top:36px}
-.taught-page :is(.ask,.none){margin:0;padding:18px 20px}
-.taught-page .ask p{margin:0 0 14px;overflow-wrap:anywhere}
+.taught-page :is(.card.ask,.none){margin:0;padding:18px 20px}
+.taught-page .card.ask p{margin:0 0 14px;overflow-wrap:anywhere}
 .taught-page form > button{margin-top:16px}
 .taught-page .pick{display:flex;align-items:center;gap:14px;min-height:44px;cursor:pointer}
 .taught-page .pick input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--accent-fill)}

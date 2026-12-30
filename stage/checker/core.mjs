@@ -20,11 +20,11 @@ export { CheckerError } from "./error.mjs";
 
 export function createChecker({ sql, ask, fetch = (...args) => globalThis.fetch(...args) }) {
   const known = concepts({ sql });
-  const { breakdown, ...checking } = checks({ sql, ask, listConcepts: known.listConcepts });
+  const { breakdown, listDifferent, ...checking } = checks({ sql, ask, listConcepts: known.listConcepts, addAlias: known.addAlias });
   return {
     ...handouts({ sql, fetch }),
     ...known,
     ...checking,
-    ...taught({ sql, breakdown, listConcepts: known.listConcepts }),
+    ...taught({ sql, breakdown, listDifferent, listConcepts: known.listConcepts }),
   };
 }

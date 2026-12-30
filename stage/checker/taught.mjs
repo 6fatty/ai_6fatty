@@ -1,28 +1,29 @@
 // 上完課更新已教概念：列出一個版本解釋過的概念，講師確認以後才存。
 
-import { clean } from "./concepts.mjs";
+import { clean, sameName } from "./concepts.mjs";
 import { CheckerError } from "./error.mjs";
 import { conceptNamed, groupUses } from "./untaught.mjs";
 
-export function taught({ sql, breakdown, listConcepts }) {
+export function taught({ sql, breakdown, listDifferent, listConcepts }) {
   // 這個版本解釋過的概念，照解釋的行號排。還沒拆解過時是 null。它不會問 agent，也不改資料。
   //   conceptId    清單裡的概念，還沒有時是 null
   //   name         清單裡的主要名稱，還沒有時是講義的說法
   //   taught       已經是已教概念
-  //   maybeSameAs  拆解員不確定它是不是清單裡的這個概念。其他時候是 null。程式不合併，由講師決定
+  //   maybeSameAs  拆解員不確定它是不是清單裡的這個概念，講師也還沒回答。其他時候是 null。程式不合併，由講師決定
   async function listExplained(versionId) {
     const found = await breakdown(versionId);
     if (!found) return null;
-    const known = await listConcepts();
-    return groupUses(found, known).filter(group => group.explainedLine !== null).map(({ uses, first, concept, explainedLine }) => {
-      const maybe = uses.filter(one => one.maybeSameAs !== null).map(one => conceptNamed(known, clean(one.maybeSameAs)))
-        .find(one => one && one !== concept);
+    const known = await listConcepts(), different = await listDifferent();
+    return groupUses(found, known, different).filter(group => group.explainedLine !== null).map(({ uses, first, concept, explainedLine }) => {
+      const maybe = uses.filter(one => one.maybeSameAs !== null).map(one => ({ name: clean(one.name), concept: conceptNamed(known, clean(one.maybeSameAs)) }))
+        .find(one => one.concept && one.concept !== concept
+          && !different.some(said => said.conceptId === one.concept.conceptId && sameName(said.name, one.name)));
       return {
         conceptId: concept?.conceptId ?? null,
         name: concept?.name ?? first.names[0],
         taught: concept?.taught ?? false,
         explainedLine,
-        maybeSameAs: maybe?.name ?? null,
+        maybeSameAs: maybe?.concept.name ?? null,
       };
     }).sort((one, other) => one.explainedLine - other.explainedLine);
   }

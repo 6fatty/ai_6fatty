@@ -1,5 +1,5 @@
 // 講義上面的檢查狀態：做到哪一步、失敗的原因，或結果。button 是上方列的按鈕。
-// 講師按了它，才會呼叫 run（檢查）。做完或失敗以後呼叫 after（重新讀資料，再呼叫 show）。
+// 講師按了它，或回答完全部的問題（start），才會呼叫 run（檢查）。做完或失敗以後呼叫 after（重新讀資料，再呼叫 show）。
 
 import { element } from "./elements.mjs";
 
@@ -15,7 +15,7 @@ export function checkCard(button, { run, after }) {
   function draw(status, text, list = []) {
     const said = { ...STEP, ...(status === "interrupted" && { running: "停在這裡" }) };
     card.dataset.status = status;
-    button.hidden = false;
+    button.hidden = status === "asking";   // 要先回答問題（questions.mjs），才能繼續
     button.disabled = status === "running";
     button.textContent = BUTTON[status];
     if (says.textContent !== text) says.textContent = text;   // 一樣的話不重說，才不會一直念
@@ -24,7 +24,7 @@ export function checkCard(button, { run, after }) {
     steps.hidden = !list.length;
   }
 
-  button.addEventListener("click", async () => {
+  async function start() {
     if (started) return;
     started = true;
     draw("running", "正在開始檢查…");
@@ -37,10 +37,12 @@ export function checkCard(button, { run, after }) {
     started = false;
     await after();
     if (problem) draw("failed", problem.message);
-  });
+  }
+  button.addEventListener("click", start);
 
   return {
     element: card,
+    start,
     // check 是 getCheck 的結果
     show(check) {
       if (!check) return started ? undefined : draw("none", "還沒檢查過這個版本。按上方的「檢查」，AI 會用新生的程度讀一遍，可能要等幾分鐘。");
@@ -53,10 +55,13 @@ export function checkCard(button, { run, after }) {
   };
 }
 
-function words({ status, steps, step, error, suggestions }) {
+function words({ status, steps, step, error, questions, suggestions }) {
   if (status === "running") {
     const at = steps.indexOf(step) + 1;
     return `正在檢查，第 ${at} 步，共 ${steps.length} 步：${step.name}。可能要等幾分鐘，請不要關掉或重新整理這一頁。`;
+  }
+  if (status === "asking") {
+    return `檢查先停下來，等你回答下面的 ${questions.length} 個問題。全部回答完，就會從這裡繼續，不用重新拆解講義。`;
   }
   if (status === "failed") return `檢查停在「${step.name}」。${error}`;
   if (status === "interrupted" && step.status === "waiting") {
