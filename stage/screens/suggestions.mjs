@@ -2,12 +2,15 @@
 // 按鈕寫著是哪一種問題，所以不用只靠顏色分辨，也可以用鍵盤打開。
 // 建議裡有 agent 寫的文字，所以只放進 textContent。
 
+import { decisionCard, decisionWord, KINDS } from "./decision.mjs";
 import { element } from "./elements.mjs";
 import { lineElement } from "./markdown.mjs";
 
-const KINDS = { untaught: "沒教過" };
-
-export function markSuggestions(article, suggestions) {
+// lines 是講義的每一行，checker 是檢查核心。after 在講師做了決定以後呼叫，next(建議的編號) 到它的下一條。
+// 回傳 { show, go }：show(建議) 更新決定，不重畫講義；go(建議的編號) 展開那一條，把游標移過去。
+export function markSuggestions(article, suggestions, { lines: original, checker, after, next }) {
+  const marks = [];
+  const cardOf = one => decisionCard(one, { original: original[one.line - 1], checker, after, next: () => next(one.suggestionId) });
   // 排版後看不到的行（例如 ``` 那一行），改標最近的一行
   const lines = [...article.querySelectorAll("[data-line]")].map(made => Number(made.dataset.line));
   const near = line => lines.reduce((best, one) => Math.abs(one - line) < Math.abs(best - line) ? one : best, lines[0]);
@@ -17,8 +20,11 @@ export function markSuggestions(article, suggestions) {
     if (!target) continue;   // 整份講義都沒有顯示的行
     // 從後面標到前面，前面的位置才不會變
     const places = overlapping(list.map(one => ({ ...place(target, one, line), list: [one] })));
-    places.reverse().forEach((found, index) => mark(target, found, `${line}-${places.length - index}`));
+    places.reverse().forEach((found, index) => marks.push(mark(target, found, `${line}-${places.length - index}`, cardOf)));
   }
+  const show = now => marks.forEach(made => made.show(new Map(now.map(one => [one.suggestionId, one.decision]))));
+  show(suggestions);
+  return { show, go: suggestionId => marks.find(made => made.has(suggestionId))?.go(suggestionId) };
 }
 
 // 引用的原文在排版後的哪裡。找不到，或沒有引用時，是整行。
@@ -46,14 +52,14 @@ function overlapping(places) {
   return merged;
 }
 
-function mark(target, { start, end, whole, list }, key) {
+function mark(target, { start, end, whole, list }, key, cardOf) {
   const row = target.tagName === "TR";
   const kinds = [...new Set(list.map(one => KINDS[one.kind]))].join("、");
-  const open = element("button", "mark-open", list.length > 1 ? `${kinds} ${list.length}` : kinds);
+  const label = list.length > 1 ? `${kinds} ${list.length}` : kinds;
+  const open = element("button", "mark-open", label);
   open.type = "button";
   open.dataset.key = key;
   open.setAttribute("aria-expanded", "false");
-  open.setAttribute("aria-label", `${kinds}：${list.map(one => one.concept).join("、")}`);
 
   const range = whole ? null : rangeOf(target, start, end);
   const cell = range && row && sameCell(range);
@@ -73,17 +79,17 @@ function mark(target, { start, end, whole, list }, key) {
     last.append(open);
   }
 
-  let panel = null;
-  const toggle = () => {
-    if (panel) {
-      panel.remove();
-      panel = null;
-    } else {
-      panel = panelOf(target, list);
-      target.after(panel);
+  // 第一次展開時才做，之後收起來再展開還是同一個，所以打到一半的字還在
+  let panel = null, cards = null, decided = new Map();
+  const toggle = (wanted = !panel?.isConnected) => {
+    if (wanted && !panel) {
+      cards = new Map(list.map(one => [one.suggestionId, cardOf({ ...one, decision: decided.get(one.suggestionId) ?? null })]));
+      panel = panelOf(target, [...cards.values()].map(card => card.element));
     }
-    open.setAttribute("aria-expanded", String(Boolean(panel)));
-    marked.classList.toggle("opened", Boolean(panel));
+    if (!wanted) panel?.remove();
+    else if (!panel.isConnected) target.after(panel);
+    open.setAttribute("aria-expanded", String(wanted));
+    marked.classList.toggle("opened", wanted);
   };
   open.addEventListener("click", event => {
     event.stopPropagation();
@@ -92,13 +98,30 @@ function mark(target, { start, end, whole, list }, key) {
   marked.addEventListener("click", event => {
     if (!event.target.closest("a, .mark-open") && getSelection().isCollapsed) toggle();   // 選取文字來複製時不展開
   });
+
+  return {
+    has: suggestionId => list.some(one => one.suggestionId === suggestionId),
+    go(suggestionId) {
+      toggle(true);
+      const card = cards.get(suggestionId).element;
+      (card === panel.querySelector(".suggestion") ? open : card).scrollIntoView({ block: "start" });   // 標色的句子也看得到
+      card.focus({ preventScroll: true });
+    },
+    // 決定也寫在按鈕上，所以不展開也看得到
+    show(decisions) {
+      decided = decisions;
+      const each = list.map(one => decisionWord(decisions.get(one.suggestionId))), all = each.every(Boolean);
+      const word = all ? (new Set(each).size === 1 ? each[0] : "都決定了") : "";
+      open.textContent = word ? `${label}・${word}` : label;
+      open.setAttribute("aria-label", list.map((one, index) => `${KINDS[one.kind]}：${one.concept}，${each[index] || "還沒決定"}`).join("；"));
+      marked.classList.toggle("decided", all);
+      cards?.forEach((card, suggestionId) => card.show(decisions.get(suggestionId) ?? null));
+    },
+  };
 }
 
-function panelOf(target, list) {
-  const row = target.tagName === "TR", inside = list.map(one => element("div", "suggestion",
-    element("strong", "", `${KINDS[one.kind]}：${one.concept}`),
-    element("p", "", element("b", "", "理由"), one.reason),
-    element("p", "", element("b", "", "建議"), one.advice)));
+function panelOf(target, inside) {
+  const row = target.tagName === "TR";
   const box = element("div", "suggestions", ...inside);
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", "建議");

@@ -62,9 +62,9 @@ export function listScreen(root, checker) {
 
   async function show() {
     try {
-      const handouts = await checker.listHandouts();
+      const [handouts, checks] = await Promise.all([checker.listHandouts(), checker.listCheckStates()]);
       error.textContent = "";
-      list.replaceChildren(...handouts.map(item));
+      list.replaceChildren(...handouts.map(handout => item(handout, checks.find(one => one.versionId === handout.versionId))));
       if (!handouts.length) {
         const empty = document.createElement("li");
         empty.className = "empty";
@@ -80,14 +80,26 @@ export function listScreen(root, checker) {
   return { refresh: show };
 }
 
-function item(handout) {
+// check 是 listCheckStates 的一個。剛好有新的版本、還沒讀到時，當成還沒檢查
+function checkWords(check) {
+  if (check?.status === "done") {
+    if (!check.suggestions) return "檢查完成，沒有建議";
+    return check.undecided ? `檢查完成，還有 ${check.undecided} 條建議沒處理` : "檢查完成，建議都處理好了";
+  }
+  return { running: "檢查中", failed: "檢查失敗", interrupted: "檢查停在一半" }[check?.status] ?? "還沒檢查";
+}
+
+function item(handout, check) {
   const li = document.createElement("li"), link = document.createElement("a");
   const title = document.createElement("strong"), about = document.createElement("span");
+  const state = document.createElement("span");
+  state.className = "check-state";
+  state.textContent = checkWords(check);
   title.textContent = handout.title;
   about.textContent = `${{ hackmd: "HackMD", pdf: "PDF" }[handout.sourceKind]}・${shortTime(handout.importedAt)} 匯入`;
   link.className = "card";
   link.href = `#/handout/${handout.handoutId}`;
-  link.append(title, about);
+  link.append(title, about, state);
   li.append(link);
   return li;
 }

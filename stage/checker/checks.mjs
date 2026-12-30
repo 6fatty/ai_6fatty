@@ -77,25 +77,50 @@ export function checks({ sql, ask, listConcepts }) {
   //   steps        每一步的 { key, name, status, error }，status 也可能是 "waiting"（還沒開始）
   //   step         現在做到、或停在哪一步。完成時是 null
   //   error        失敗的原因，其他時候是 null
-  //   suggestions  建議，照行號排
+  //   suggestions  建議，照行號排。decision 是講師的決定 { choice, text, reason }（decisions.mjs），還沒決定時是 null
+  //   undecided    還有幾條建議沒決定
   async function getCheck(versionId) {
     const [check] = await sql("SELECT * FROM checks WHERE version_id = ? ORDER BY id DESC LIMIT 1", [versionId]);
     if (!check) return null;
     const rows = await sql("SELECT step, status, error FROM check_steps WHERE check_id = ?", [check.id]);
-    const suggestions = await sql("SELECT * FROM suggestions WHERE check_id = ? ORDER BY line, id", [check.id]);
+    const suggestions = await sql(`SELECT s.*, d.choice, d.text, d.reason FROM suggestions s LEFT JOIN decisions d ON d.suggestion_id = s.id
+      WHERE s.check_id = ? ORDER BY s.line, s.id`, [check.id]);
     const steps = STEPS.map(({ key, name }) => {
       const row = rows.find(one => one.step === key);
       return { key, name, status: row?.status ?? "waiting", error: row?.error ?? null };
     });
     const step = check.finished_at ? null : steps.find(one => one.status !== "done");
-    const status = !step ? "done" : step.status === "failed" ? "failed" : running === versionId ? "running" : "interrupted";
+    const status = statusOf({ versionId, finished: !step, failed: step?.status === "failed" });
     return {
       checkId: check.id, versionId, status, finishedAt: check.finished_at, steps, step, error: step?.error ?? null,
-      suggestions: suggestions.map(suggestion),
+      suggestions: suggestions.map(suggestion), undecided: suggestions.filter(one => !one.choice).length,
     };
   }
 
-  return { runCheck, getCheck };
+  // 每一份講義最新的版本檢查到哪裡，給講義清單用，最近匯入的在前面。它不會問 agent。
+  // 每一個是 { handoutId, versionId, status, suggestions, undecided }：status 和 getCheck 的一樣，還沒檢查過時是 "none"。
+  // suggestions 是有幾條建議，undecided 是其中幾條還沒決定。
+  async function listCheckStates() {
+    const rows = await sql(
+      `SELECT v.handout_id, v.id AS version_id, c.id AS check_id, c.finished_at,
+              EXISTS (SELECT 1 FROM check_steps WHERE check_id = c.id AND status = 'failed') AS failed,
+              (SELECT COUNT(*) FROM suggestions WHERE check_id = c.id) AS suggestions,
+              (SELECT COUNT(*) FROM suggestions s WHERE check_id = c.id
+                 AND NOT EXISTS (SELECT 1 FROM decisions WHERE suggestion_id = s.id)) AS undecided
+       FROM handout_versions v LEFT JOIN checks c ON c.id = (SELECT MAX(id) FROM checks WHERE version_id = v.id)
+       WHERE v.id IN (SELECT MAX(id) FROM handout_versions GROUP BY handout_id) ORDER BY v.id DESC`);
+    return rows.map(row => ({
+      handoutId: row.handout_id, versionId: row.version_id,
+      status: row.check_id === null ? "none"
+        : statusOf({ versionId: row.version_id, finished: row.finished_at !== null, failed: row.failed === 1 }),
+      suggestions: row.suggestions, undecided: row.undecided,
+    }));
+  }
+
+  const statusOf = ({ versionId, finished, failed }) =>
+    finished ? "done" : failed ? "failed" : running === versionId ? "running" : "interrupted";
+
+  return { runCheck, getCheck, listCheckStates };
 }
 
 function suggestion(row) {
@@ -109,6 +134,7 @@ function suggestion(row) {
     explainedLine: row.explained_line,
     importance: row.importance,
     ...words(row),
+    decision: row.choice && { choice: row.choice, text: row.text, reason: row.reason },
   };
 }
 

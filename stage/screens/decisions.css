@@ -1,0 +1,49 @@
+/* 決定建議：上方的第二列、建議裡的按鈕，和修改清單。共用的樣子（.page、.card、.bar、button）在 index.html。 */
+
+.top{position:sticky;top:0;z-index:1}
+.top .bar{position:static}
+html:has(.top .decide:not([hidden])){scroll-padding-top:116px}   /* 移到一條建議時，不被上方的兩列蓋住 */
+.decide{display:flex;align-items:center;gap:8px;padding:4px 24px;background:var(--page-panel);border-bottom:1px solid var(--page-line)}
+.decide[hidden]{display:none}
+.decide .where{flex:1;min-width:0;padding:0 8px;font-size:14px;line-height:1.6;color:var(--page-ink2)}
+.decide a{display:flex;align-items:center;min-height:44px;white-space:nowrap}
+
+:is(.decide,.suggestion,.change) button{flex:none;padding:0 14px;white-space:nowrap}
+:is(.decide,.suggestion,.change) button.quiet{font-weight:400;color:var(--ink);background:transparent;border:1px solid var(--page-line)}
+:is(.decide,.suggestion,.change) button.quiet:hover{border-color:var(--accent)}
+.suggestion button[aria-pressed=true]::before{content:"✓ "}
+
+.handout .marked.decided{background:transparent;box-shadow:inset 0 -1px var(--page-line)}
+.handout .marked.decided .mark-open,.handout .marked.decided + .mark-open{color:var(--page-ink2);border-color:var(--page-line)}
+
+.handout .suggestion:focus-visible{outline-offset:6px}
+.handout .suggestion .state{margin-top:10px;font-weight:600}
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.choices [hidden],.words[hidden]{display:none}
+.suggestion .words{margin-top:12px}
+.suggestion .words label{display:block;font-size:14px;font-weight:600}
+.suggestion .words :is(textarea,input){display:block;width:100%;min-height:44px;margin:4px 0 8px;padding:8px 14px;font:inherit;color:var(--ink);
+  background:var(--page-bg);border:1px solid var(--page-line);border-radius:calc(10px * var(--corners))}
+.suggestion .words textarea{resize:vertical}
+.handout .suggestion .words .hint{margin:0 0 8px;font-size:14px}
+.suggestion .error:empty{display:none}
+
+.handouts .check-state{display:block}
+
+.changes{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.change{min-width:0;padding:14px 18px;overflow-wrap:anywhere}
+.change .label{margin:10px 0 2px;font-size:14px;color:var(--page-ink2)}
+.change .text{padding:8px 12px;white-space:pre-wrap;background:var(--page-bg);border:1px solid var(--page-line);
+  border-radius:calc(8px * var(--corners))}
+.change .none{margin:0}
+.changes-page .message{position:sticky;bottom:12px;margin:16px 0 0;padding:10px 16px;background:var(--page-panel);
+  border:1px solid var(--accent);border-radius:calc(10px * var(--corners))}
+.changes-page .message.error{border-color:var(--page-bad)}
+.changes-page .message:empty{display:none}
+
+@media (max-width:560px){
+  .decide{flex-wrap:wrap;gap:0 8px;padding:4px 16px}
+  .decide .where{order:1;flex-basis:100%;padding:0}
+  .decide a{margin-left:auto}
+  html:has(.top .decide:not([hidden])){scroll-padding-top:140px}
+}

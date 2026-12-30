@@ -1,21 +1,27 @@
 // 一份講義的畫面：整個畫面都是講義。上方的列可以回到清單、檢查，也可以打開原始講義。
 
 import { checkCard } from "./check.mjs";
+import { decisionBar } from "./decision-bar.mjs";
 import { element } from "./elements.mjs";
 import { renderHandout, renderText } from "./markdown.mjs";
 import { markSuggestions } from "./suggestions.mjs";
 
 export function handoutScreen(root, checker, handoutId) {
   root.innerHTML = `
-    <header class="bar">
-      <a class="back" href="#/">← 講義清單</a>
-      <span class="name"></span>
-      <a class="original" target="_blank" rel="noopener noreferrer" hidden>打開原始講義</a>
-      <button type="button" class="start" hidden>檢查</button>
+    <header class="top">
+      <div class="bar">
+        <a class="back" href="#/">← 講義清單</a>
+        <span class="name"></span>
+        <a class="original" target="_blank" rel="noopener noreferrer" hidden>打開原始講義</a>
+        <button type="button" class="start" hidden>檢查</button>
+      </div>
     </header>
     <div class="page reading"></div>`;
   const name = root.querySelector(".name"), original = root.querySelector(".original"), page = root.querySelector(".reading");
   const card = checkCard(root.querySelector(".start"), { run: () => checker.runCheck(shown.versionId), after: show });
+  const decide = decisionBar(handoutId, suggestionId => marks.go(suggestionId));
+  root.querySelector(".top").append(decide.element);
+  let marks = null;    // 講義上的標色和建議
   let shown = null;    // 畫面上的講義。沒有新的版本時不重畫，才不會跳回最上面
   let drawn = null;    // 畫面上標出來的建議
   let latest = 0;      // 幾個 show() 同時在等資料庫時，只有最後一個可以畫
@@ -26,16 +32,20 @@ export function handoutScreen(root, checker, handoutId) {
       const handout = await checker.getHandout(handoutId);
       const checked = await checker.getCheck(handout.versionId);
       if (mine !== latest) return;
-      const suggestions = checked?.suggestions ?? [], now = JSON.stringify([handout.versionId, suggestions]);
+      const suggestions = checked?.suggestions ?? [];
+      // 決定改變時不重畫講義，才不會收起正在看的建議
+      const now = JSON.stringify([handout.versionId, suggestions.map(one => ({ ...one, decision: null }))]);
       if (now !== drawn) {
         const article = handout.sourceKind === "pdf" ? renderText(handout.lines) : renderHandout(handout.lines);
-        markSuggestions(article, suggestions);
+        marks = markSuggestions(article, suggestions, { lines: handout.lines, checker, after: show, next: decide.after });
         name.textContent = handout.title;
         original.hidden = !handout.sourceUrl;
         if (handout.sourceUrl) original.href = handout.sourceUrl;
         page.replaceChildren(card.element, ...(handout.sourceKind === "pdf" ? [pdfNote()] : []), article);
         drawn = now;
       }
+      marks.show(suggestions);
+      decide.show(checked);
       shown = handout;
       card.show(checked);
     } catch (problem) {
@@ -44,6 +54,7 @@ export function handoutScreen(root, checker, handoutId) {
       error.setAttribute("role", "alert");
       page.replaceChildren(error);
       card.hide();
+      decide.show(null);
       drawn = null;
     }
   }

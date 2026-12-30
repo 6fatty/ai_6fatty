@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/look.css">
 <link rel="stylesheet" href="screens/concepts.css">
 <link rel="stylesheet" href="screens/check.css">
+<link rel="stylesheet" href="screens/decisions.css">
 <style>
   :where(:root){color-scheme:light dark}   /* 外觀選了一直淺色或深色時，用外觀的 */
   *{box-sizing:border-box}
@@ -96,11 +97,12 @@
 <script src="db.js"></script>
 <script src="agent.js"></script>
 <script type="module">
-  // 一次只有一個畫面。網址的 # 後面決定是哪一個：#/ 是講義清單，#/handout/3 是編號 3 的講義，#/concepts 是已教概念。
+  // 一次只有一個畫面。網址的 # 後面決定是哪一個：#/ 是講義清單，#/handout/3 是編號 3 的講義，#/handout/3/changes 是它的修改清單，#/concepts 是已教概念。
   // 要加畫面時：在 screens/ 新增一個檔案，再在 open() 加一行。畫面給 refresh()，資料改變時會呼叫它。
   import { createChecker } from "./checker/core.mjs";
   import { listScreen } from "./screens/list.mjs";
   import { handoutScreen } from "./screens/handout.mjs";
+  import { changesScreen } from "./screens/changes.mjs";
   import { conceptsScreen } from "./screens/concepts.mjs";
 
   // 每個 agent 的名字都直接寫在 agent.ask( 裡，VCStage 才看得出這一頁用到誰
@@ -114,8 +116,8 @@
     const fresh = root.cloneNode(false);   // 上一個畫面還沒做完的事，不會畫到新的畫面
     root.replaceWith(fresh);
     root = fresh;
-    const handout = location.hash.match(/^#\/handout\/(\d+)$/);
-    screen = handout ? handoutScreen(root, checker, Number(handout[1]))
+    const handout = location.hash.match(/^#\/handout\/(\d+)(\/changes)?$/);
+    screen = handout ? (handout[2] ? changesScreen : handoutScreen)(root, checker, Number(handout[1]))
       : location.hash === "#/concepts" ? conceptsScreen(root, checker) : listScreen(root, checker);
     scrollTo(0, 0);
   }

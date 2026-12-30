@@ -30,6 +30,7 @@
 
 /* 程式碼和表格可以左右捲，建議留在看得到的地方 */
 .handout pre,.handout .table{container-type:inline-size}
+.handout .table{overflow-y:hidden}   /* 按鈕能按的範圍比那一行高，不用為它多一條捲軸 */
 .handout pre .suggestions,.handout .table .suggestions{position:sticky;left:0;width:100cqw}
 .handout pre .suggestions{background:var(--page-bg)}
 .handout .table .suggestions-row td{padding:0;border:0}
