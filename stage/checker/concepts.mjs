@@ -127,7 +127,7 @@ export function concepts({ sql }) {
   return { listConcepts, addConcepts, renameConcept, setTaught, deleteConcept, addAlias, removeAlias, mergeConcepts, splitConcept };
 }
 
-function found({ changes }) {
+export function found({ changes }) {
   if (!changes) throw new CheckerError("no_concept", "找不到這個概念，可能已經刪除了。請重新整理，再看一次清單。");
 }
 

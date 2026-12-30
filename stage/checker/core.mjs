@@ -22,6 +22,6 @@ export function createChecker({ sql, ask, fetch = (...args) => globalThis.fetch(
   return {
     ...handouts({ sql, fetch }),
     ...known,
-    ...checks({ sql, ask, listConcepts: known.listConcepts }),
+    ...checks({ sql, ask, listConcepts: known.listConcepts, addAlias: known.addAlias }),
   };
 }
